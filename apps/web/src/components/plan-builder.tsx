@@ -8,6 +8,17 @@ const LABEL: Record<Kind, { title: string; hint: string; unit: [string, string] 
   branches: { title: 'How many branches?', hint: 'Offices, stores, sites or plants. The first one is included.', unit: ['branch', 'branches'] },
 };
 
+/**
+ * The slider's stops. Employees run from 10 to 5,000, so an even scale would squeeze every small company into the first
+ * few pixels: instead the stops are close together at the small end and wider apart at the large end. The number box
+ * beside the slider still takes any size the plan allows.
+ */
+const STOPS: Record<Kind, number[]> = {
+  employees: [...Array.from({ length: 20 }, (_, i) => 10 + i * 10), ...Array.from({ length: 16 }, (_, i) => 250 + i * 50), ...Array.from({ length: 16 }, (_, i) => 1250 + i * 250)],
+  branches: [...Array.from({ length: 20 }, (_, i) => 1 + i), ...Array.from({ length: 16 }, (_, i) => 25 + i * 5), ...Array.from({ length: 10 }, (_, i) => 110 + i * 10)],
+};
+const nearestStop = (kind: Kind, value: number): number => STOPS[kind].reduce((best, v, i, all) => (Math.abs(v - value) < Math.abs(all[best]! - value) ? i : best), 0);
+
 /** A number that glides to its new value instead of jumping, unless the visitor asked for less motion. */
 function useGlide(target: number): number {
   const [shown, setShown] = useState(target);
@@ -30,7 +41,8 @@ function useGlide(target: number): number {
 function SizeMeter({ kind, value, onChange }: { kind: Kind; value: number; onChange: (n: number) => void }) {
   const r = CUSTOM_PLAN[kind]; const l = LABEL[kind]; const id = useId();
   const [typed, setTyped] = useState<string | null>(null);
-  const pct = ((value - r.min) / (r.max - r.min)) * 100;
+  const stops = STOPS[kind]; const at = nearestStop(kind, value);
+  const pct = (at / (stops.length - 1)) * 100;
   return (
     <div className="pb-meter">
       <div className="pb-meter-top">
@@ -43,8 +55,8 @@ function SizeMeter({ kind, value, onChange }: { kind: Kind; value: number; onCha
           <button type="button" className="btn sm" aria-label={`More ${l.unit[1]}`} onClick={() => onChange(clampSize(kind, value + r.step))} disabled={value >= r.max}>+</button>
         </div>
       </div>
-      <input id={`${id}-range`} className="pb-range" type="range" min={r.min} max={r.max} step={r.step} value={value} style={{ '--p': `${pct}%` } as React.CSSProperties}
-        aria-valuetext={`${value.toLocaleString('en-IN')} ${l.unit[value === 1 ? 0 : 1]}`} onChange={(e) => { setTyped(null); onChange(clampSize(kind, e.target.value)); }} />
+      <input id={`${id}-range`} className="pb-range" type="range" min={0} max={stops.length - 1} step={1} value={at} style={{ '--p': `${pct}%` } as React.CSSProperties}
+        aria-valuetext={`${value.toLocaleString('en-IN')} ${l.unit[value === 1 ? 0 : 1]}`} onChange={(e) => { setTyped(null); onChange(clampSize(kind, stops[Number(e.target.value)] ?? value)); }} />
       <div className="pb-scale" aria-hidden="true"><span>{r.min.toLocaleString('en-IN')}</span><span>{r.max.toLocaleString('en-IN')}</span></div>
     </div>
   );
