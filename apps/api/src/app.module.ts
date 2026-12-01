@@ -30,6 +30,10 @@ import { OnboardingController } from './onboarding/onboarding.controller';
 import { OnboardingService } from './onboarding/onboarding.service';
 import { RecruitmentController } from './recruitment/recruitment.controller';
 import { RecruitmentService } from './recruitment/recruitment.service';
+import { RecruiterController } from './recruitment/recruiter.controller';
+import { RecruiterService } from './recruitment/recruiter.service';
+import { BackgroundController } from './profile/background.controller';
+import { BackgroundService } from './profile/background.service';
 import { AuditViewerService } from './platform/audit-viewer.service';
 import { NotificationsService } from './platform/notifications.service';
 import { PlatformController } from './platform/platform.controller';
@@ -56,7 +60,7 @@ export class AppModule {
   static register(config: AppConfig, verifier: TokenVerifier, local: LocalAuth): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, MeController, EmployeesController, OrgController, AccessController, LeaveController, AttendanceController, CompensationController, PayrollController, MePayslipsController, ProfileController, DocumentsController, OnboardingController, RecruitmentController, PlatformController, ImportsController, SettingsController, SignupController, PasswordController],
+      controllers: [HealthController, MeController, EmployeesController, OrgController, AccessController, LeaveController, AttendanceController, CompensationController, PayrollController, MePayslipsController, ProfileController, DocumentsController, OnboardingController, RecruitmentController, PlatformController, ImportsController, SettingsController, SignupController, PasswordController, RecruiterController, BackgroundController],
       providers: [
         { provide: Database, useValue: new Database(config.DATABASE_URL, config.DATABASE_POOL_MAX) },
         { provide: TOKEN_VERIFIER, useValue: verifier },
@@ -73,6 +77,8 @@ export class AppModule {
         DocumentsService,
         OnboardingService,
         RecruitmentService,
+        RecruiterService,
+        BackgroundService,
         NotificationsService,
         AuditViewerService,
         ReportsService,

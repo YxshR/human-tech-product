@@ -28,6 +28,8 @@ async function main(): Promise<void> {
     const pool = new Pool({ connectionString: need('DATABASE_OWNER_URL'), max: 1 });
     try {
       console.log(`seeded ${await seedPermissions(pool)} permissions`);
+      // Built-in roles follow the code: every deploy brings existing companies' system roles up to date.
+      console.log(`system roles synced for ${await syncRoles(pool)} company(ies)`);
     } finally {
       await pool.end();
     }

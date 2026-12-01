@@ -14,6 +14,8 @@ export const createEmployee = z.object({
   workEmail: z.string().email().max(254).transform((s) => s.toLowerCase()).optional(),
   personalEmail: z.string().email().max(254).transform((s) => s.toLowerCase()).optional(),
   phone: phone.optional(),
+  /** Desk or office line, shown on the professional profile. */
+  officePhone: phone.optional(),
   branchId: uuid,
   departmentId: uuid.optional(),
   designationId: uuid.optional(),
@@ -42,6 +44,8 @@ export const employeeView = z.object({
   departmentId: uuid.nullable(),
   managerId: uuid.nullable(),
   joinedAt: isoDate.nullable(),
+  officePhone: z.string().nullable(),
+  designationId: uuid.nullable().optional(),
   version: z.number().int(),
   // field-gated
   dateOfBirth: isoDate.nullable().optional(),

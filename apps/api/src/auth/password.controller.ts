@@ -1,10 +1,10 @@
 import { Body, Controller, HttpCode, Inject, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { activateLogin, passwordLogin } from '@humantech/contracts';
+import { activateLogin, changePassword, passwordLogin } from '@humantech/contracts';
 import { Database } from '../db';
 import { ApiError, notFound } from '../common/errors';
 import { parse } from '../common/zod';
-import { Public } from './decorators';
+import { NoTenant, Public } from './decorators';
 import { LOCAL_AUTH, LocalAuth, burnPasswordCheck, hashPassword, loginCodeHash, verifyPassword } from './local-auth';
 
 const WINDOW_MS = 15 * 60_000;
@@ -47,6 +47,32 @@ export class PasswordController {
     if (!ok) throw new ApiError('unauthenticated', 401, WRONG);
     if (u.status !== 'active') throw new ApiError('forbidden', 403, 'This account is disabled. Ask your company administrator.');
     return { data: await this.local.sign({ subject: u.identity_subject, email: b.email, name: u.display_name }) };
+  }
+
+  /**
+   * Change your own password (signed in). Needs the current one, so a session left open on a shared computer cannot
+   * be used to lock the owner out. Other sessions stay valid until they expire.
+   */
+  @Post('change') @NoTenant() @HttpCode(204)
+  async change(@Req() req: Request, @Body() body: unknown) {
+    if (!this.local.enabled) throw notFound('password sign-in');
+    const a = req.auth!;
+    const now = Date.now();
+    const key = `change:${a.userId}`;
+    const recent = (this.hits.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
+    if (recent.length >= 10) throw new ApiError('rate_limited', 429, 'Too many attempts. Please wait a few minutes and try again.');
+    this.hits.set(key, [...recent, now]);
+    const b = parse(changePassword, body);
+    const u = (await this.db.pool.query<Found>('SELECT * FROM app.password_login_find($1)', [a.email])).rows[0];
+    if (!u || u.user_id !== a.userId) throw new ApiError('invalid_state', 409, 'This account signs in with a work account (such as Google), so its password is changed there, not here.');
+    if (u.locked) throw new ApiError('rate_limited', 429, 'Too many wrong passwords. This account is locked for 15 minutes.');
+    const ok = await verifyPassword(b.currentPassword, u.password_hash);
+    if (!ok) {
+      await this.db.pool.query('SELECT app.password_login_record($1,false)', [u.user_id]);
+      throw new ApiError('validation_failed', 422, 'Your current password is not right.', [{ path: 'currentPassword', message: 'not your current password' }]);
+    }
+    const hash = await hashPassword(b.newPassword);
+    await this.db.run({ userId: a.userId }, (c) => c.query('SELECT app.password_change($1,$2)', [a.userId, hash]));
   }
 
   @Post('activate') @Public() @HttpCode(200)

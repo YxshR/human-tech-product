@@ -45,6 +45,8 @@ export class RecruitmentController {
   async archive(@Req() req: Request, @Param('id', uuidParam) id: string) { return { data: await this.svc.archive(req.auth!, id, false) }; }
   @Post('candidates/:id/restore') @HttpCode(200) @RequirePermission('candidate.update')
   async restore(@Req() req: Request, @Param('id', uuidParam) id: string) { return { data: await this.svc.archive(req.auth!, id, true) }; }
+  @Post('candidates/:id/call') @HttpCode(200) @RequirePermission('candidate.update')
+  async call(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.setCallStatus(req.auth!, id, body) }; }
   @Post('candidates/:id/stage') @HttpCode(200) @RequirePermission('candidate.change_stage')
   async stage(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.changeStage(req.auth!, id, body) }; }
   @Get('candidates/:id/history') @RequirePermission('candidate.read')

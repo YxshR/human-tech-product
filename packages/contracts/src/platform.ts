@@ -33,6 +33,7 @@ export type ReportResult = { key: ReportKey; title: string; columns: Array<{ key
 export type ExportView = { id: string; reportKey: string; format: string; status: string; rowCount: number | null; createdAt: string; expiresAt: string | null };
 export const NOTIFICATION_EVENTS = [
   'leave.approved', 'leave.rejected', 'profile_change.approved', 'profile_change.rejected', 'bank.verified', 'bank.rejected', 'payslip.ready',
+  'interview.scheduled', 'recruiter.target_set', 'recruiter.earning_recorded', 'asset.issued',
 ] as const;
 
 // ---- imports ------------------------------------------------------------------------------------------------------------

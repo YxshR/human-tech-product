@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { hasPermission, inBranchScope } from '@humantech/authz';
 import {
   ActivityView, CandidateView, ClientView, JobView, StageHistoryView, addActivity, candidateListQuery, changeStage, convertCandidate, createCandidate, createClient, createJob,
-  decodeCursor, encodeCursor, setCandidateCompensation, updateCandidate, updateClient, updateJob,
+  decodeCursor, encodeCursor, setCallStatus, setCandidateCompensation, updateCandidate, updateClient, updateJob,
 } from '@humantech/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
@@ -22,14 +22,19 @@ const normalisePhone = (p: string): string => p.replace(/[^\d+]/g, '').replace(/
 const CLIENT = `SELECT id, code, name, contact, status FROM clients`;
 const clientView = (r: Row): ClientView => ({ id: r.id as string, code: r.code as string, name: r.name as string, contact: r.contact as Record<string, unknown>, status: r.status as string });
 const JOB = `SELECT j.id, j.code, j.title, j.client_id, j.location, j.openings, j.status, j.owner_user_id, to_char(j.opened_at,'YYYY-MM-DD') AS opened_at, to_char(j.closed_at,'YYYY-MM-DD') AS closed_at,
-  (SELECT count(*)::int FROM candidates k WHERE k.tenant_id=j.tenant_id AND k.job_requirement_id=j.id AND k.current_stage='joined') AS filled FROM job_requirements j`;
+  j.description, j.skills, j.experience_min_months, j.experience_max_months, j.budget,
+  (SELECT count(*)::int FROM candidates k WHERE k.tenant_id=j.tenant_id AND k.job_requirement_id=j.id AND k.current_stage='joined') AS filled,
+  (SELECT count(*)::int FROM candidates k WHERE k.tenant_id=j.tenant_id AND k.job_requirement_id=j.id AND k.archived_at IS NULL
+      AND k.current_stage NOT IN ('joined','rejected','withdrawn')) AS active_candidates FROM job_requirements j`;
 const jobView = (r: Row): JobView => ({
   id: r.id as string, code: r.code as string, title: r.title as string, clientId: (r.client_id as string | null) ?? null, location: (r.location as string | null) ?? null,
   openings: r.openings as number, filled: r.filled as number, status: r.status as string, ownerUserId: (r.owner_user_id as string | null) ?? null, openedAt: r.opened_at as string, closedAt: (r.closed_at as string | null) ?? null,
+  description: (r.description as string | null) ?? null, skills: (r.skills as string[] | null) ?? [], experienceMinMonths: (r.experience_min_months as number | null) ?? null,
+  experienceMaxMonths: (r.experience_max_months as number | null) ?? null, budget: (r.budget as string | null) ?? null, activeCandidates: (r.active_candidates as number) ?? 0,
 });
 const CAND = `SELECT c.id, c.candidate_code, c.first_name, c.last_name, c.email_normalized, c.phone_normalized, c.city, c.source, c.client_id, c.job_requirement_id, c.role_title,
   c.recruiter_user_id, c.total_experience_months, c.relevant_experience_months, c.notice_period_days, to_char(c.available_from,'YYYY-MM-DD') AS available_from,
-  c.current_stage, c.next_follow_up_at, c.closure_reason, c.tags, c.converted_employee_id, c.archived_at, c.version,
+  c.current_stage, c.next_follow_up_at, c.closure_reason, c.tags, c.converted_employee_id, c.archived_at, c.version, c.call_status, c.last_called_at, c.updated_at,
   k.current_ctc::text AS current_ctc, k.expected_ctc::text AS expected_ctc,
   to_char(c.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS updated_key
   FROM candidates c LEFT JOIN candidate_compensation k ON k.tenant_id=c.tenant_id AND k.candidate_id=c.id`;
@@ -48,6 +53,7 @@ export class RecruitmentService {
       availableFrom: (r.available_from as string | null) ?? null, stage: r.current_stage as CandidateView['stage'], nextFollowUpAt: iso(r.next_follow_up_at as Date | null),
       closureReason: (r.closure_reason as string | null) ?? null, tags: r.tags as string[], convertedEmployeeId: (r.converted_employee_id as string | null) ?? null,
       archived: r.archived_at !== null, version: r.version as number,
+      callStatus: r.call_status as CandidateView['callStatus'], lastCalledAt: iso(r.last_called_at as Date | null), updatedAt: (r.updated_at as Date).toISOString(),
     };
     if (hasPermission(a, 'candidate.read_salary')) { v.currentCtc = (r.current_ctc as string | null) ?? null; v.expectedCtc = (r.expected_ctc as string | null) ?? null; }
     return v;
@@ -100,9 +106,10 @@ export class RecruitmentService {
       if (b.clientId && !(await c.query('SELECT 1 FROM clients WHERE tenant_id=$1 AND id=$2', [a.tenantId, b.clientId])).rows[0]) throw invalid('clientId', 'unknown client');
       if (b.ownerUserId) await this.assertMember(c, a, b.ownerUserId, 'ownerUserId');
       const id = (await c.query<{ id: string }>(
-        `INSERT INTO job_requirements (tenant_id, client_id, code, title, location, openings, owner_user_id, opened_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,(now() AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))::date) RETURNING id`,
-        [a.tenantId, b.clientId ?? null, b.code, b.title, b.location ?? null, b.openings, b.ownerUserId ?? null])).rows[0]!.id;
+        `INSERT INTO job_requirements (tenant_id, client_id, code, title, location, openings, owner_user_id, opened_at, description, skills, experience_min_months, experience_max_months, budget)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,(now() AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))::date,$8,$9,$10,$11,$12) RETURNING id`,
+        [a.tenantId, b.clientId ?? null, b.code, b.title, b.location ?? null, b.openings, b.ownerUserId ?? null, b.description ?? null, b.skills ?? [],
+          b.experienceMinMonths ?? null, b.experienceMaxMonths ?? null, b.budget ?? null])).rows[0]!.id;
       await this.audit.record(c, a, 'job.create', 'job_requirements', id, null, { code: b.code, openings: b.openings });
       return jobView((await c.query(`${JOB} WHERE j.tenant_id=$1 AND j.id=$2`, [a.tenantId, id])).rows[0]!);
     });
@@ -119,12 +126,18 @@ export class RecruitmentService {
       const status = b.status ?? (cur.status as string);
       if (status === 'filled' && (cur.filled as number) < openings) throw new ApiError('invalid_state', 409, 'A requirement is only filled once every opening has a joined candidate');
       const closing = ['filled', 'closed'].includes(status);
+      const min = 'experienceMinMonths' in b ? (b.experienceMinMonths ?? null) : (cur.experience_min_months as number | null);
+      const max = 'experienceMaxMonths' in b ? (b.experienceMaxMonths ?? null) : (cur.experience_max_months as number | null);
+      if (min !== null && max !== null && max < min) throw invalid('experienceMaxMonths', 'maximum experience cannot be below the minimum');
       await c.query(
         `UPDATE job_requirements SET title=COALESCE($3,title), location=CASE WHEN $4::boolean THEN $5 ELSE location END, openings=$6,
            owner_user_id=CASE WHEN $7::boolean THEN $8 ELSE owner_user_id END, status=$9,
-           closed_at=CASE WHEN $10::boolean THEN COALESCE(closed_at, (now() AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))::date) ELSE NULL END
+           closed_at=CASE WHEN $10::boolean THEN COALESCE(closed_at, (now() AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))::date) ELSE NULL END,
+           description=CASE WHEN $11::boolean THEN $12 ELSE description END, skills=COALESCE($13, skills),
+           experience_min_months=$14, experience_max_months=$15, budget=CASE WHEN $16::boolean THEN $17 ELSE budget END
          WHERE tenant_id=$1 AND id=$2`,
-        [a.tenantId, id, b.title ?? null, 'location' in b, b.location ?? null, openings, 'ownerUserId' in b, b.ownerUserId ?? null, status, closing]);
+        [a.tenantId, id, b.title ?? null, 'location' in b, b.location ?? null, openings, 'ownerUserId' in b, b.ownerUserId ?? null, status, closing,
+          'description' in b, b.description ?? null, b.skills ?? null, min, max, 'budget' in b, b.budget ?? null]);
       await this.audit.record(c, a, 'job.update', 'job_requirements', id, { status: cur.status, openings: cur.openings }, { status, openings });
       return jobView((await c.query(`${JOB} WHERE j.tenant_id=$1 AND j.id=$2`, [a.tenantId, id])).rows[0]!);
     });
@@ -158,6 +171,9 @@ export class RecruitmentService {
     if (q.jobRequirementId) where.push(`c.job_requirement_id=${add(q.jobRequirementId)}`);
     if (q.recruiterUserId) where.push(`c.recruiter_user_id=${add(q.recruiterUserId)}`);
     if (q.followUpDue) where.push(`c.next_follow_up_at <= now() AND c.current_stage NOT IN ('joined','rejected','withdrawn')`);
+    if (q.mine) where.push(`c.recruiter_user_id=${add(a.userId)}`);
+    if (q.callStatus) where.push(`c.call_status=${add(q.callStatus)}`);
+    if (q.pipeline) where.push(`(c.call_status='interested' OR c.current_stage IN ('screening','submitted_to_client','interview','selected_offer','on_hold'))`);
     if (q.q) {
       const p = add(like(q.q));
       where.push(`(c.first_name ILIKE ${p} OR c.last_name ILIKE ${p} OR c.candidate_code ILIKE ${p} OR c.email_normalized ILIKE ${p} OR c.phone_normalized ILIKE ${p} OR c.role_title ILIKE ${p})`);
@@ -263,9 +279,11 @@ export class RecruitmentService {
 
   async changeStage(a: RequestAuth, id: string, body: unknown): Promise<CandidateView> {
     const b = changeStage.parse(body);
-    if (b.stage === 'joined') throw new ApiError('invalid_state', 409, 'A candidate joins by being converted to an employee');
     return this.db.run(ctxOf(a, b.reason), async (c) => {
       const cur = await this.load(c, a, id, true);
+      // Placed with a client: the candidate joins the client, not this company, so no employee record is made.
+      // Someone hired into this company joins by being converted to an employee instead.
+      if (b.stage === 'joined' && !cur.client_id) throw new ApiError('invalid_state', 409, 'A candidate hired into this company joins by being converted to an employee. Only a candidate placed with a client is marked as joined here.');
       if (cur.archived_at) throw new ApiError('invalid_state', 409, 'An archived candidate cannot change stage');
       const from = cur.current_stage as string;
       if (from === b.stage) throw new ApiError('invalid_state', 409, `The candidate is already in ${from}`);
@@ -276,7 +294,40 @@ export class RecruitmentService {
         `UPDATE candidates SET current_stage=$3, closure_reason=$4,
            next_follow_up_at=CASE WHEN $5::boolean THEN NULL ELSE next_follow_up_at END WHERE tenant_id=$1 AND id=$2`,
         [a.tenantId, id, b.stage, closing ? b.reason : null, closing]);       // the DB trigger validates the transition and writes the history row
+      if (b.stage === 'joined' && cur.job_requirement_id) await this.fillIfComplete(c, a, cur.job_requirement_id as string);
       await this.audit.record(c, a, 'candidate.stage_change', 'candidates', id, { stage: from }, { stage: b.stage }, b.reason);
+      return this.candView(a, await this.load(c, a, id));
+    });
+  }
+
+  /** A requirement whose every opening has a joined candidate is filled. */
+  private async fillIfComplete(c: PoolClient, a: RequestAuth, jobId: string, today?: string): Promise<void> {
+    await c.query(
+      `UPDATE job_requirements j SET status='filled', closed_at=COALESCE(closed_at,$3::date)
+        WHERE j.tenant_id=$1 AND j.id=$2 AND j.status='open'
+          AND (SELECT count(*) FROM candidates k WHERE k.tenant_id=j.tenant_id AND k.job_requirement_id=j.id AND k.current_stage='joined') >= j.openings`,
+      [a.tenantId, jobId, today ?? (await tenantToday(c, a.tenantId))]);
+  }
+
+  /**
+   * Daily calling: record how the last call went. It is logged as a call on the candidate's timeline, and a
+   * call-back time becomes a follow-up. The pipeline stage is not touched.
+   */
+  async setCallStatus(a: RequestAuth, id: string, body: unknown): Promise<CandidateView> {
+    const b = setCallStatus.parse(body);
+    return this.db.run(ctxOf(a, 'call logged'), async (c) => {
+      const cur = await this.load(c, a, id, true);
+      if (cur.archived_at) throw new ApiError('invalid_state', 409, 'An archived candidate cannot be changed');
+      if (b.callStatus === 'not_called') throw invalid('callStatus', 'choose how the call went');
+      await c.query(`UPDATE candidates SET call_status=$3, last_called_at=now(), last_called_by=$4 WHERE tenant_id=$1 AND id=$2`, [a.tenantId, id, b.callStatus, a.userId]);
+      const label = b.callStatus.replace(/_/g, ' ');
+      await c.query(`INSERT INTO candidate_activities (tenant_id, candidate_id, activity_type, body, created_by) VALUES ($1,$2,'call',$3,$4)`,
+        [a.tenantId, id, b.note ? `Call: ${label}. ${b.note}` : `Call: ${label}`, a.userId]);
+      if (b.callBackAt) {
+        await c.query(`INSERT INTO candidate_activities (tenant_id, candidate_id, activity_type, body, due_at, created_by) VALUES ($1,$2,'follow_up','Call back',$3,$4)`,
+          [a.tenantId, id, b.callBackAt, a.userId]);
+        await this.refreshFollowUp(c, a.tenantId, id);
+      }
       return this.candView(a, await this.load(c, a, id));
     });
   }
@@ -349,13 +400,7 @@ export class RecruitmentService {
         [a.tenantId, number, cand.first_name, cand.last_name, b.workEmail ?? null, cand.email_normalized, cand.phone_normalized, b.branchId, b.departmentId ?? null,
           b.designationId ?? null, b.managerId ?? null, b.employmentType, b.joinedAt, a.userId])).rows[0]!;
       await c.query(`UPDATE candidates SET current_stage='joined', converted_employee_id=$3, next_follow_up_at=NULL WHERE tenant_id=$1 AND id=$2`, [a.tenantId, id, emp.id]);
-      if (cand.job_requirement_id) {
-        await c.query(
-          `UPDATE job_requirements j SET status='filled', closed_at=COALESCE(closed_at,$3::date)
-            WHERE j.tenant_id=$1 AND j.id=$2 AND j.status='open'
-              AND (SELECT count(*) FROM candidates k WHERE k.tenant_id=j.tenant_id AND k.job_requirement_id=j.id AND k.current_stage='joined') >= j.openings`,
-          [a.tenantId, cand.job_requirement_id, today]);
-      }
+      if (cand.job_requirement_id) await this.fillIfComplete(c, a, cand.job_requirement_id as string, today);
       await this.audit.record(c, a, 'candidate.convert', 'candidates', id, { stage: 'selected_offer' }, { stage: 'joined', employeeId: emp.id, employeeNumber: number });
       return { candidate: this.candView(a, await this.load(c, a, id)), employeeId: emp.id, employeeNumber: number };
     });

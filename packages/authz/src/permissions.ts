@@ -67,6 +67,12 @@ export const PERMISSIONS = defs({
   'candidate.convert': { description: 'Convert a selected candidate into an employee' },
   'candidate.export': { description: 'Export candidates', sensitivity: 'sensitive' },
   'recruitment.manage': { description: 'Manage clients and job requirements' },
+  'recruiter.read_performance': { description: "See every recruiter's targets, closures and earnings", sensitivity: 'sensitive' },
+  'recruiter.manage_performance': { description: 'Set recruiter targets and record incentives, bonuses and rewards', sensitivity: 'sensitive' },
+  'asset.manage': { description: 'Issue and take back company assets' },
+  'task.manage_own': { description: 'Keep a personal task list' },
+  'profile.update_own_background': { description: 'Add your own education and previous employment' },
+  'document.upload_own': { description: 'Upload documents to your own profile' },
 
   // --- Attendance ---
   'attendance.read': { description: 'View attendance within scope' },

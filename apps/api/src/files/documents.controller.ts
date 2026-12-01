@@ -10,9 +10,9 @@ export class DocumentsController {
 
   @Get('employees/:id/documents') @RequirePermission('document.read', 'profile.read_own')
   async list(@Req() req: Request, @Param('id', uuidParam) id: string) { return { data: await this.svc.list(req.auth!, id) }; }
-  @Post('employees/:id/documents') @HttpCode(201) @RequirePermission('document.upload')
+  @Post('employees/:id/documents') @HttpCode(201) @RequirePermission('document.upload', 'document.upload_own')
   async create(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.create(req.auth!, id, body) }; }
-  @Put('files/:fileId/content') @RequirePermission('document.upload')
+  @Put('files/:fileId/content') @RequirePermission('document.upload', 'document.upload_own')
   async receive(@Req() req: Request, @Param('fileId', uuidParam) fileId: string, @Headers('content-type') ct?: string) { return { data: await this.svc.receive(req.auth!, fileId, req.body, ct) }; }
   @Get('documents/:id/download-link') @RequirePermission('document.read', 'profile.read_own')
   async link(@Req() req: Request, @Param('id', uuidParam) id: string) { return { data: await this.svc.downloadLink(req.auth!, id) }; }
