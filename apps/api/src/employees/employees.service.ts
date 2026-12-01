@@ -7,14 +7,15 @@ import { RequestAuth } from '../auth/auth-context';
 import { ApiError, forbidden, notFound } from '../common/errors';
 
 const COLS = `e.id, e.employee_number, e.first_name, e.last_name, e.work_email, e.personal_email, e.phone,
-  e.employment_status, e.employment_type, e.branch_id, e.department_id, e.manager_id, e.user_id,
-  to_char(e.joined_at,'YYYY-MM-DD') AS joined_at, e.version`;
+  e.employment_status, e.employment_type, e.branch_id, e.department_id, e.designation_id, e.manager_id, e.user_id,
+  to_char(e.joined_at,'YYYY-MM-DD') AS joined_at, e.office_phone, e.version`;
 
 interface Row {
   id: string; employee_number: string; first_name: string; last_name: string | null; work_email: string | null;
   personal_email: string | null; phone: string | null; employment_status: EmployeeView['employmentStatus'];
   employment_type: EmployeeView['employmentType']; branch_id: string | null; department_id: string | null;
   manager_id: string | null; user_id: string | null; joined_at: string | null; version: number;
+  designation_id: string | null; office_phone: string | null;
 }
 
 const SENSITIVE_UPDATE = new Set<keyof UpdateEmployee>(['personalEmail', 'phone']);
@@ -22,6 +23,7 @@ const COLUMN: Record<string, string> = {
   firstName: 'first_name', middleName: 'middle_name', lastName: 'last_name', workEmail: 'work_email',
   personalEmail: 'personal_email', phone: 'phone', branchId: 'branch_id', departmentId: 'department_id',
   designationId: 'designation_id', managerId: 'manager_id', employmentType: 'employment_type', joinedAt: 'joined_at',
+  officePhone: 'office_phone',
 };
 
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -36,7 +38,7 @@ export class EmployeesService {
     return {
       id: r.id, employeeNumber: r.employee_number, firstName: r.first_name, lastName: r.last_name, workEmail: r.work_email,
       employmentStatus: r.employment_status, employmentType: r.employment_type, branchId: r.branch_id,
-      departmentId: r.department_id, managerId: r.manager_id, joinedAt: r.joined_at, version: r.version,
+      departmentId: r.department_id, designationId: r.designation_id, managerId: r.manager_id, joinedAt: r.joined_at, officePhone: r.office_phone, version: r.version,
       ...('phone' in shaped ? { phone: r.phone } : {}),
       ...('personal_email' in shaped ? { personalEmail: r.personal_email } : {}),
     };
@@ -105,12 +107,12 @@ export class EmployeesService {
       const num = (await c.query<{ n: string }>('SELECT app.next_employee_number() AS n')).rows[0]!.n;
       const r = (await c.query<Row>(
         `INSERT INTO employees AS e (tenant_id, employee_number, first_name, middle_name, last_name, work_email, personal_email, phone,
-                                  branch_id, department_id, designation_id, manager_id, employment_type, joined_at, created_by, employment_status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'onboarding')
+                                  branch_id, department_id, designation_id, manager_id, employment_type, joined_at, created_by, employment_status, office_phone)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'onboarding',$16)
          RETURNING ${COLS}`,
         [auth.tenantId, num, body.firstName, body.middleName ?? null, body.lastName ?? null, body.workEmail ?? null, body.personalEmail ?? null,
           body.phone ?? null, body.branchId, body.departmentId ?? null, body.designationId ?? null, body.managerId ?? null,
-          body.employmentType, body.joinedAt ?? null, auth.userId])).rows[0]!;
+          body.employmentType, body.joinedAt ?? null, auth.userId, body.officePhone ?? null])).rows[0]!;
       await this.audit(c, auth, 'employee.create', r.id, null, { employeeNumber: r.employee_number, branchId: r.branch_id });
       return this.view(auth, r);
     });

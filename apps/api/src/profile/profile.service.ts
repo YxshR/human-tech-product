@@ -26,9 +26,12 @@ export class ProfileService {
     return {
       employeeId, dateOfBirth: (r?.dob as string | null) ?? null, gender: (r?.gender as string | null) ?? null, maritalStatus: (r?.marital_status as string | null) ?? null,
       nationality: (r?.nationality as string | null) ?? null, currentAddress: (r?.current_address as Record<string, unknown>) ?? {}, permanentAddress: (r?.permanent_address as Record<string, unknown>) ?? {},
+      fatherName: (r?.father_name as string | null) ?? null, fatherPhone: (r?.father_phone as string | null) ?? null,
+      motherName: (r?.mother_name as string | null) ?? null, motherPhone: (r?.mother_phone as string | null) ?? null,
     };
   }
-  private static readonly PERSONAL = `SELECT to_char(date_of_birth,'YYYY-MM-DD') AS dob, gender, marital_status, nationality, current_address, permanent_address FROM employee_personal_details WHERE tenant_id=$1 AND employee_id=$2`;
+  private static readonly PERSONAL = `SELECT to_char(date_of_birth,'YYYY-MM-DD') AS dob, gender, marital_status, nationality, current_address, permanent_address,
+    father_name, father_phone, mother_name, mother_phone FROM employee_personal_details WHERE tenant_id=$1 AND employee_id=$2`;
 
   async getPersonal(a: RequestAuth, employeeId: string): Promise<PersonalView> {
     return this.db.run(ctxOf(a), async (c) => {
@@ -48,10 +51,13 @@ export class ProfileService {
       const cur = (await c.query(ProfileService.PERSONAL, [a.tenantId, employeeId])).rows[0];
       const v = { ...this.personalView(employeeId, cur), ...Object.fromEntries(Object.entries(b).map(([k, x]) => [k, x === null && (k.endsWith('Address')) ? {} : x])) } as PersonalView;
       await c.query(
-        `INSERT INTO employee_personal_details (tenant_id, employee_id, date_of_birth, gender, marital_status, nationality, current_address, permanent_address) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+        `INSERT INTO employee_personal_details (tenant_id, employee_id, date_of_birth, gender, marital_status, nationality, current_address, permanent_address,
+                                               father_name, father_phone, mother_name, mother_phone) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
          ON CONFLICT (tenant_id, employee_id) DO UPDATE SET date_of_birth=EXCLUDED.date_of_birth, gender=EXCLUDED.gender, marital_status=EXCLUDED.marital_status, nationality=EXCLUDED.nationality,
-            current_address=EXCLUDED.current_address, permanent_address=EXCLUDED.permanent_address`,
-        [a.tenantId, employeeId, v.dateOfBirth, v.gender, v.maritalStatus, v.nationality, JSON.stringify(v.currentAddress), JSON.stringify(v.permanentAddress)]);
+            current_address=EXCLUDED.current_address, permanent_address=EXCLUDED.permanent_address,
+            father_name=EXCLUDED.father_name, father_phone=EXCLUDED.father_phone, mother_name=EXCLUDED.mother_name, mother_phone=EXCLUDED.mother_phone`,
+        [a.tenantId, employeeId, v.dateOfBirth, v.gender, v.maritalStatus, v.nationality, JSON.stringify(v.currentAddress), JSON.stringify(v.permanentAddress),
+          v.fatherName, v.fatherPhone, v.motherName, v.motherPhone]);
       await this.audit.record(c, a, 'employee.personal_update', 'employees', employeeId, null, { fields: Object.keys(b) });   // field names only
       return v;
     });
@@ -264,6 +270,14 @@ export class ProfileService {
   private async applyChanges(c: import('pg').PoolClient, a: RequestAuth, employeeId: string, ch: Record<string, unknown>): Promise<void> {
     if (ch.phone !== undefined || ch.personalEmail !== undefined) {
       await c.query('UPDATE employees SET phone=COALESCE($3,phone), personal_email=COALESCE($4,personal_email) WHERE tenant_id=$1 AND id=$2', [a.tenantId, employeeId, (ch.phone as string | undefined) ?? null, (ch.personalEmail as string | undefined) ?? null]);
+    }
+    const parents = (['fatherName', 'fatherPhone', 'motherName', 'motherPhone'] as const).filter((k) => ch[k] !== undefined);
+    if (parents.length) {
+      await c.query(
+        `INSERT INTO employee_personal_details (tenant_id, employee_id, father_name, father_phone, mother_name, mother_phone) VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (tenant_id, employee_id) DO UPDATE SET father_name=COALESCE($3, employee_personal_details.father_name), father_phone=COALESCE($4, employee_personal_details.father_phone),
+            mother_name=COALESCE($5, employee_personal_details.mother_name), mother_phone=COALESCE($6, employee_personal_details.mother_phone)`,
+        [a.tenantId, employeeId, (ch.fatherName as string | undefined) ?? null, (ch.fatherPhone as string | undefined) ?? null, (ch.motherName as string | undefined) ?? null, (ch.motherPhone as string | undefined) ?? null]);
     }
     if (ch.maritalStatus !== undefined || ch.currentAddress !== undefined || ch.permanentAddress !== undefined) {
       await c.query(

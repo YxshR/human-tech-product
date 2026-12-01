@@ -31,8 +31,10 @@ function useTheme() {
   return { theme, dark, toggle: () => apply(dark ? 'light' : 'dark') };
 }
 
-export function AppShell({ groups, actions, unread, email, companies, tenantId, switchCompany, children }: {
+export function AppShell({ groups, actions, unread, email, companies, tenantId, switchCompany, account, children }: {
   groups: NavGroup[]; actions: QuickAction[]; unread: number; email: string; companies: Array<{ id: string; name: string }>; tenantId: string;
+  /** What the account menu offers besides Settings and Log out. */
+  account: { profile: boolean; payslips: boolean };
   switchCompany: (fd: FormData) => Promise<void>; children: ReactNode;
 }) {
   const path = usePathname();
@@ -123,11 +125,13 @@ export function AppShell({ groups, actions, unread, email, companies, tenantId, 
                   <div className="menu-sep" />
                 </form>
               )}
-              {groups.some((g) => g.items.some((i) => i.href === '/me')) && <Link className="menu-item" href="/me"><Icon name="user" />My profile</Link>}
+              {account.profile && <Link className="menu-item" href="/me"><Icon name="user" />Profile</Link>}
+              {account.payslips && <Link className="menu-item" href="/payslips"><Icon name="receipt" />My payslips</Link>}
+              <Link className="menu-item" href="/account"><Icon name="settings" />Settings</Link>
               <button type="button" className="menu-item" onClick={() => { if (menu.current) menu.current.open = false; setPalette(true); }}><Icon name="search" />Search<kbd>{mac ? '⌘K' : 'Ctrl K'}</kbd></button>
               <button type="button" className="menu-item" onClick={toggle}><Icon name={dark ? 'sun' : 'moon'} />{dark ? 'Light theme' : 'Dark theme'}</button>
               <div className="menu-sep" />
-              <form action="/auth/logout" method="post"><button className="menu-item" style={{ color: 'var(--danger)' }}><Icon name="logout" />Sign out</button></form>
+              <form action="/auth/logout" method="post"><button className="menu-item" style={{ color: 'var(--danger)' }}><Icon name="logout" />Log out</button></form>
             </div>
           </details>
         </header>

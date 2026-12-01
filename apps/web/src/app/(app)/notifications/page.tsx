@@ -18,6 +18,10 @@ const EVENTS: Record<string, [title: string, when: string]> = {
   'bank.verified': ['Bank account verified', 'When your bank account is confirmed for salary'],
   'bank.rejected': ['Bank account rejected', 'When your bank account could not be confirmed'],
   'payslip.ready': ['Payslip ready', 'When a new payslip is available to you'],
+  'interview.scheduled': ['Interview scheduled', 'When a colleague schedules an interview for one of your candidates'],
+  'recruiter.target_set': ['Target set', 'When your monthly closure target is set or changed'],
+  'recruiter.earning_recorded': ['Incentive, bonus or reward', 'When an incentive, bonus or reward is recorded for you'],
+  'asset.issued': ['Asset issued', 'When the company hands you a laptop, phone or other asset to confirm'],
 };
 
 export default async function Notifications({ searchParams }: PageProps) {
@@ -47,6 +51,7 @@ export default async function Notifications({ searchParams }: PageProps) {
           )}
         {res && <Pager base="/notifications" query={{ unread }} nextCursor={res.page?.nextCursor ?? null} started={!!sp.cursor} />}
       </Card>
+      <div id="preferences">
       <Card title="What you are told about" desc="Choose where each kind of update reaches you. Press Save on a row after changing it.">
         <div>
           {NOTIFICATION_EVENTS.map((key) => {
@@ -66,6 +71,7 @@ export default async function Notifications({ searchParams }: PageProps) {
           })}
         </div>
       </Card>
+      </div>
     </Page>
   );
 }

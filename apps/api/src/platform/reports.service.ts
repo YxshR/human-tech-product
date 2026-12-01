@@ -125,6 +125,53 @@ const DEFS: Record<ReportKey, Def> = {
       return { columns: [col('candidateCode', 'Candidate'), col('name', 'Name'), col('email', 'Email'), col('phone', 'Phone'), col('stage', 'Stage'), col('source', 'Source'), col('role', 'Role'), col('recruiter', 'Recruiter'), col('createdOn', 'Created')], rows };
     },
   },
+  placements: {
+    title: 'Placements', needs: ['candidate.read'], exportNeeds: ['candidate.export'],
+    async run(c, a, f) {
+      const params: unknown[] = [a.tenantId]; let w = '';
+      if (f.from) { params.push(f.from); w += ` AND x.joined_on >= $${params.length}::date`; }
+      if (f.to) { params.push(f.to); w += ` AND x.joined_on <= $${params.length}::date`; }
+      const rows = (await c.query(
+        `SELECT x.candidate_code AS "candidateCode", x.name, x.role, x.job, x.client, x.recruiter, to_char(x.joined_on,'YYYY-MM-DD') AS "joinedOn" FROM (
+           SELECT k.candidate_code, trim(k.first_name || ' ' || COALESCE(k.last_name,'')) AS name, k.role_title AS role, j.title AS job, cl.name AS client, u.display_name AS recruiter,
+                  (SELECT (max(h.changed_at) AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))::date FROM candidate_stage_history h
+                    WHERE h.tenant_id=k.tenant_id AND h.candidate_id=k.id AND h.to_stage='joined') AS joined_on
+             FROM candidates k LEFT JOIN job_requirements j ON j.tenant_id=k.tenant_id AND j.id=k.job_requirement_id
+             LEFT JOIN clients cl ON cl.tenant_id=k.tenant_id AND cl.id=COALESCE(k.client_id, j.client_id) LEFT JOIN users u ON u.id=k.recruiter_user_id
+            WHERE k.tenant_id=$1 AND k.current_stage='joined') x WHERE true ${w} ORDER BY x.joined_on DESC, x.candidate_code LIMIT ${ROW_CAP + 1}`, params)).rows;
+      return { columns: [col('candidateCode', 'Candidate'), col('name', 'Name'), col('role', 'Role'), col('job', 'Job requirement'), col('client', 'Client'), col('recruiter', 'Recruiter'), col('joinedOn', 'Joined on')], rows };
+    },
+  },
+  recruiter_activity: {
+    title: 'Recruiter activity', needs: ['candidate.read'],
+    async run(c, a, f) {
+      // Without a performance permission a recruiter sees only their own row.
+      const all = hasPermission(a, 'recruiter.read_performance') || hasPermission(a, 'recruiter.manage_performance');
+      const today = await tenantToday(c, a.tenantId);
+      const from = f.from ?? `${today.slice(0, 7)}-01`; const to = f.to ?? today;
+      if (to < from) throw invalid('to', 'must not be before from');
+      const params: unknown[] = [a.tenantId, from, to, all ? null : a.userId];
+      const inRange = (column: string) => `${column} >= ($2::date AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1)) AND ${column} < (($3::date + 1) AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))`;
+      const rows = (await c.query(
+        `SELECT u.display_name AS recruiter, u.email_normalized AS email,
+                (SELECT count(*)::int FROM candidates k WHERE k.tenant_id=$1 AND k.created_by=m.user_id AND ${inRange('k.created_at')}) AS added,
+                (SELECT count(*)::int FROM candidate_activities t WHERE t.tenant_id=$1 AND t.created_by=m.user_id AND t.activity_type='call' AND ${inRange('t.created_at')}) AS calls,
+                (SELECT count(*)::int FROM candidate_interviews i WHERE i.tenant_id=$1 AND i.created_by=m.user_id AND ${inRange('i.created_at')}) AS interviews,
+                (SELECT count(*)::int FROM candidate_stage_history h JOIN candidates k ON k.tenant_id=h.tenant_id AND k.id=h.candidate_id
+                  WHERE h.tenant_id=$1 AND k.recruiter_user_id=m.user_id AND h.to_stage='submitted_to_client' AND ${inRange('h.changed_at')}) AS submissions,
+                (SELECT count(*)::int FROM candidate_stage_history h JOIN candidates k ON k.tenant_id=h.tenant_id AND k.id=h.candidate_id
+                  WHERE h.tenant_id=$1 AND k.recruiter_user_id=m.user_id AND h.to_stage='joined' AND ${inRange('h.changed_at')}) AS closures,
+                (SELECT COALESCE(sum(target_closures),0)::int FROM recruiter_targets r WHERE r.tenant_id=$1 AND r.user_id=m.user_id
+                  AND r.month BETWEEN date_trunc('month',$2::date) AND date_trunc('month',$3::date)) AS target
+           FROM tenant_memberships m JOIN users u ON u.id=m.user_id
+          WHERE m.tenant_id=$1 AND m.status='active' AND ($4::uuid IS NULL OR m.user_id=$4)
+            AND EXISTS (SELECT 1 FROM membership_roles mr JOIN role_permissions rp ON rp.tenant_id=mr.tenant_id AND rp.role_id=mr.role_id AND rp.permission_key='candidate.create'
+                         WHERE mr.tenant_id=m.tenant_id AND mr.user_id=m.user_id)
+          ORDER BY closures DESC, u.display_name LIMIT ${ROW_CAP + 1}`, params)).rows;
+      return { columns: [col('recruiter', `Recruiter (${from} to ${to})`), col('email', 'Email'), col('added', 'Candidates added'), col('calls', 'Calls logged'), col('interviews', 'Interviews scheduled'),
+        col('submissions', 'Submitted to clients'), col('closures', 'Closures'), col('target', 'Target')], rows };
+    },
+  },
 };
 
 const exportView = (r: Record<string, unknown>): ExportView => ({

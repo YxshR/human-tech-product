@@ -42,6 +42,9 @@ const SELF_SERVICE: PermissionKey[] = [
   'leave.request',
   'payslip.read_own',
   'audit.read_own',
+  'task.manage_own',
+  'profile.update_own_background',
+  'document.upload_own',
 ];
 
 export const ROLES: Record<RoleKey, RoleDefinition> = {
@@ -60,7 +63,7 @@ export const ROLES: Record<RoleKey, RoleDefinition> = {
       'employee.read_sensitive', 'employee.update_sensitive', 'employee.export',
       'onboarding.read', 'onboarding.manage', 'document.read', 'document.upload', 'document.delete',
       'candidate.read', 'candidate.create', 'candidate.update', 'candidate.change_stage', 'candidate.convert',
-      'candidate.export', 'recruitment.manage',
+      'candidate.export', 'recruitment.manage', 'recruiter.read_performance', 'recruiter.manage_performance', 'asset.manage',
       'attendance.read', 'attendance.mark', 'attendance.correct', 'attendance.approve_correction',
       'attendance.manage_policy',
       'leave.read_all', 'leave.approve', 'leave.reject', 'leave.manage_policy',
@@ -80,7 +83,7 @@ export const ROLES: Record<RoleKey, RoleDefinition> = {
       'tenant.read', 'branch.read', 'org.read', 'org.manage',
       'employee.read', 'employee.create', 'employee.update', 'employee.archive', 'employee.exit', 'employee.issue_login',
       'employee.read_sensitive', 'employee.update_sensitive', 'employee.read_identifiers', 'employee.export',
-      'onboarding.read', 'onboarding.manage', 'document.read', 'document.upload', 'document.delete',
+      'onboarding.read', 'onboarding.manage', 'document.read', 'document.upload', 'document.delete', 'asset.manage',
       'attendance.read', 'attendance.mark', 'attendance.correct', 'attendance.approve_correction',
       'attendance.manage_policy',
       'leave.read_all', 'leave.approve', 'leave.reject', 'leave.adjust_balance', 'leave.manage_policy',

@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import type { AttendanceDayView, LeaveBalanceView, LeaveRequestView, LeaveTypeView, ProfileChangeView } from '@humantech/contracts';
 import { api } from '@/lib/api';
-import { can, load, loadPaged, myself, today, type PageProps } from '@/lib/data';
+import { can, load, loadPaged, myPermissions, myself, today, type PageProps } from '@/lib/data';
+import { PERIODS, type Period } from '@humantech/contracts';
+import { RecruiterPerformance } from './recruiter';
 import { ActionButton, Card, Empty, Flash, StatGrid, Table, fmtDateTime } from '@/components/ui';
 import { Icon } from '@/components/icons';
-import { QUICK_ACTIONS } from '@/lib/nav-items';
+import { QUICK_ACTIONS, isRecruiterShaped } from '@/lib/nav-items';
 
 export const metadata = { title: 'Home' };
 
@@ -22,6 +24,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export default async function Dashboard({ searchParams }: PageProps) {
   const sp = await searchParams;
   const me = await api<{ data: { email: string } }>('/me', { tenant: false });
+  const recruiter = isRecruiterShaped([...(await myPermissions())]);
+  const period: Period = PERIODS.find((p) => p === sp.period) ?? 'month';
   const notes = await api<{ data: Notification[]; unread: number }>('/me/notifications', { query: { limit: '5' } }).catch(() => ({ data: [] as Notification[], unread: 0 }));
   const balances = (await can('leave.read_own')) ? await load<LeaveBalanceView[]>('/leave/balances') : null;
   const payroll = (await can('payroll.read')) ? await load<PayrollStatus>('/payroll/status') : null;
@@ -82,6 +86,8 @@ export default async function Dashboard({ searchParams }: PageProps) {
           {actions.some((a) => a.href === '/leave') && (punch || actions[0]?.href !== '/leave') && <Link className="btn" href="/leave">Apply for leave</Link>}
         </div>
       </section>
+
+      {recruiter && <RecruiterPerformance period={period} base="/dashboard" />}
 
       <StatGrid items={stats} />
 

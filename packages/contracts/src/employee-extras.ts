@@ -9,9 +9,11 @@ const phone = z.string().trim().regex(/^\+?[0-9][0-9 ()-]{6,19}$/, 'expected a p
 
 export const GENDERS = ['female', 'male', 'non_binary', 'undisclosed'] as const;
 export const MARITAL = ['single', 'married', 'divorced', 'widowed', 'undisclosed'] as const;
+const plainPhone = z.string().trim().transform((p) => p.replace(/[\s()-]/g, '')).pipe(z.string().regex(/^\+?[0-9]{6,15}$/, 'expected a phone number'));
 export const updatePersonal = z.object({
   dateOfBirth: isoDate.nullable().optional(), gender: z.enum(GENDERS).nullable().optional(), maritalStatus: z.enum(MARITAL).nullable().optional(),
   nationality: text(60).nullable().optional(), currentAddress: address.nullable().optional(), permanentAddress: address.nullable().optional(),
+  fatherName: text(100).nullable().optional(), fatherPhone: plainPhone.nullable().optional(), motherName: text(100).nullable().optional(), motherPhone: plainPhone.nullable().optional(),
 }).strict().refine((v) => Object.keys(v).length > 0, 'nothing to update');
 
 export const createEmergencyContact = z.object({ name: text(100), relationship: text(40), phone }).strict();
@@ -37,12 +39,17 @@ export const createBank = z.object({
 }).strict();
 export const reviewBank = z.object({ comment: z.string().trim().max(300).optional() }).strict();
 
-export const DOCUMENT_TYPES = ['id_proof', 'address_proof', 'pan_card', 'education', 'experience', 'offer_letter', 'contract', 'bank_proof', 'other'] as const;
+export const DOCUMENT_TYPES = ['photo', 'id_proof', 'address_proof', 'pan_card', 'education', 'experience', 'offer_letter', 'contract', 'bank_proof', 'cancelled_cheque', 'other'] as const;
+/** What an employee may upload to their own profile. Offer letters and contracts come from the company. */
+export const OWN_DOCUMENT_TYPES = ['photo', 'id_proof', 'address_proof', 'pan_card', 'education', 'experience', 'bank_proof', 'cancelled_cheque', 'other'] as const;
 export const DOCUMENT_CONTENT_TYPES = ['application/pdf', 'image/jpeg', 'image/png'] as const;
 export const createDocument = z.object({
   documentType: z.enum(DOCUMENT_TYPES), title: text(120).optional(), filename: z.string().trim().min(1).max(150).regex(/^[^/\\\0]+$/, 'no path separators'),
   contentType: z.enum(DOCUMENT_CONTENT_TYPES), sizeBytes: z.number().int().min(1), sha256: z.string().regex(/^[0-9a-f]{64}$/), expiresOn: isoDate.nullish(),
-}).strict();
+  /** Attach the file to one education or previous-employment entry (certificate, relieving letter). */
+  educationId: uuid.optional(), previousEmploymentId: uuid.optional(),
+}).strict().refine((v) => !(v.educationId && v.previousEmploymentId), { message: 'a document belongs to one entry at most', path: ['previousEmploymentId'] })
+  .refine((v) => v.documentType !== 'photo' || v.contentType !== 'application/pdf', { message: 'a photo must be a JPEG or PNG image', path: ['contentType'] });
 
 export const createTemplate = z.object({
   code: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{1,29}$/), phase: z.enum(['onboarding', 'offboarding']).default('onboarding'),
@@ -77,16 +84,56 @@ export const requestProfileChange = z.object({
   changes: z.object({
     phone: phone.optional(), personalEmail: z.string().trim().toLowerCase().email().max(254).optional(), maritalStatus: z.enum(MARITAL).optional(),
     currentAddress: address.optional(), permanentAddress: address.optional(),
+    fatherName: text(100).optional(), fatherPhone: plainPhone.optional(), motherName: text(100).optional(), motherPhone: plainPhone.optional(),
   }).strict().refine((v) => Object.keys(v).length > 0, 'at least one change is required'),
 }).strict();
 export const reviewProfileChange = z.object({ comment: z.string().trim().max(300).optional() }).strict();
 
-export type PersonalView = { employeeId: string; dateOfBirth: string | null; gender: string | null; maritalStatus: string | null; nationality: string | null; currentAddress: Record<string, unknown>; permanentAddress: Record<string, unknown> };
+export type PersonalView = {
+  employeeId: string; dateOfBirth: string | null; gender: string | null; maritalStatus: string | null; nationality: string | null; currentAddress: Record<string, unknown>; permanentAddress: Record<string, unknown>;
+  fatherName: string | null; fatherPhone: string | null; motherName: string | null; motherPhone: string | null;
+};
 export type EmergencyContactView = { id: string; name: string; relationship: string; phone: string };
 export type IdentifierView = { type: IdentifierType; masked: string; verifiedAt: string | null };
 export type BankView = { id: string; accountHolderName: string; bankName: string | null; accountNumberMasked: string; ifsc: string | null; status: string; effectiveFrom: string; effectiveTo: string | null; createdBy: string | null; verifiedBy: string | null };
-export type DocumentView = { id: string; employeeId: string; documentType: string; title: string | null; filename: string | null; contentType: string; sizeBytes: number; status: string; verifiedAt: string | null; expiresOn: string | null; createdAt: string };
+export type DocumentView = {
+  id: string; employeeId: string; documentType: string; title: string | null; filename: string | null; contentType: string; sizeBytes: number; status: string; verifiedAt: string | null; expiresOn: string | null; createdAt: string;
+  educationId: string | null; previousEmploymentId: string | null;
+};
 export type TemplateView = { id: string; code: string; phase: string; title: string; description: string | null; ownerRoleKey: string | null; dueOffsetDays: number; required: boolean; active: boolean; displayOrder: number };
 export type TaskView = { id: string; employeeId: string; phase: string; title: string; ownerUserId: string | null; dueDate: string | null; required: boolean; status: string; completedBy: string | null; completedAt: string | null; waiverReason: string | null };
 export type ExitView = { id: string; employeeId: string; status: string; resignationDate: string | null; lastWorkingDate: string; reasonCode: string | null; reasonNotes: string | null; accessRevokedAt: string | null; finalSettlementStatus: string; initiatedBy: string | null };
 export type ProfileChangeView = { id: string; employeeId: string; employeeName: string; changes: Record<string, unknown>; status: string; requestedBy: string | null; reviewedBy: string | null; reviewComment: string | null; createdAt: string };
+
+// ---- assets, education and previous employment ----------------------------------------------------------------------
+export const ASSET_TYPES = ['laptop', 'desktop', 'mobile_phone', 'sim_card', 'charger', 'headset', 'monitor', 'id_card', 'access_card', 'other'] as const;
+export const issueAsset = z.object({
+  assetType: z.enum(ASSET_TYPES), description: text(200).optional(), serialNumber: text(100).optional(), issuedOn: isoDate, conditionOnIssue: text(200).optional(),
+}).strict();
+export const returnAsset = z.object({ returnedOn: isoDate, conditionOnReturn: text(200).optional() }).strict();
+export type AssetView = {
+  id: string; employeeId: string; assetType: string; description: string | null; serialNumber: string | null; issuedOn: string; conditionOnIssue: string | null;
+  returnedOn: string | null; conditionOnReturn: string | null; acknowledgedAt: string | null;
+};
+
+export const EDUCATION_LEVELS = ['class_10', 'class_12', 'diploma', 'graduation', 'post_graduation', 'doctorate', 'certification', 'other'] as const;
+export const addEducation = z.object({
+  level: z.enum(EDUCATION_LEVELS), qualification: text(150), institution: text(200), boardUniversity: text(200).optional(),
+  yearOfPassing: z.number().int().min(1950).max(2100).optional(), score: text(30).optional(),
+}).strict();
+export type EducationView = { id: string; employeeId: string; level: string; qualification: string; institution: string; boardUniversity: string | null; yearOfPassing: number | null; score: string | null };
+
+export const addPreviousEmployment = z.object({
+  employerName: text(200), designation: text(120).optional(), fromDate: isoDate, toDate: isoDate, reasonForLeaving: text(500).optional(),
+  referenceName: text(100).optional(), referencePhone: plainPhone.optional(),
+}).strict().refine((v) => v.toDate >= v.fromDate, { message: 'must not be before the start date', path: ['toDate'] });
+export type PreviousEmploymentView = {
+  id: string; employeeId: string; employerName: string; designation: string | null; fromDate: string; toDate: string; reasonForLeaving: string | null;
+  referenceName: string | null; referencePhone: string | null;
+};
+
+/** The work side of a profile, with names filled in so an employee can read their own without org-wide permissions. */
+export type ProfessionalView = {
+  employeeId: string; employeeNumber: string; name: string; workEmail: string | null; officePhone: string | null; employmentType: string; employmentStatus: string;
+  joinedAt: string | null; branch: string | null; department: string | null; designation: string | null; manager: string | null; managerEmail: string | null;
+};

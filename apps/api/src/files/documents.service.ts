@@ -1,12 +1,12 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { DOCUMENT_CONTENT_TYPES, DocumentView, createDocument } from '@humantech/contracts';
+import { DOCUMENT_CONTENT_TYPES, DocumentView, OWN_DOCUMENT_TYPES, createDocument } from '@humantech/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
-import { ApiError, notFound } from '../common/errors';
-import { authorizeOnEmployee } from '@humantech/authz';
+import { ApiError, forbidden, notFound } from '../common/errors';
+import { authorizeOnEmployee, hasPermission } from '@humantech/authz';
 import { employeeFor } from '../common/employee-access';
 import { FILE_STORAGE, FileStorage } from './storage';
 
@@ -22,11 +22,13 @@ const MAGIC: Record<string, (b: Buffer) => boolean> = {
   'image/png': (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
 };
 
-const COLS = `d.id, d.employee_id, d.document_type, d.title, f.original_filename, f.content_type, f.size_bytes::int AS size_bytes, f.status, d.verified_at, to_char(d.expires_on,'YYYY-MM-DD') AS expires_on, d.created_at`;
+const COLS = `d.id, d.employee_id, d.document_type, d.title, f.original_filename, f.content_type, f.size_bytes::int AS size_bytes, f.status, d.verified_at, to_char(d.expires_on,'YYYY-MM-DD') AS expires_on, d.created_at,
+  d.education_id, d.previous_employment_id`;
 const view = (r: Record<string, unknown>): DocumentView => ({
   id: r.id as string, employeeId: r.employee_id as string, documentType: r.document_type as string, title: (r.title as string | null) ?? null, filename: (r.original_filename as string | null) ?? null,
   contentType: r.content_type as string, sizeBytes: r.size_bytes as number, status: r.status as string, verifiedAt: r.verified_at ? (r.verified_at as Date).toISOString() : null,
   expiresOn: (r.expires_on as string | null) ?? null, createdAt: (r.created_at as Date).toISOString(),
+  educationId: (r.education_id as string | null) ?? null, previousEmploymentId: (r.previous_employment_id as string | null) ?? null,
 });
 
 @Injectable()
@@ -53,13 +55,22 @@ export class DocumentsService {
     const b = createDocument.parse(body);
     if (b.sizeBytes > this.cfg.maxUploadBytes) throw new ApiError('payload_too_large', 413, `Files can be at most ${Math.floor(this.cfg.maxUploadBytes / 1024 / 1024)} MB`);
     return this.db.run(ctxOf(a), async (c) => {
-      await employeeFor(c, a, employeeId, 'document.upload');
+      await employeeFor(c, a, employeeId, 'document.upload', { allowOwn: 'document.upload_own' });
+      // Uploading to your own profile (without the HR permission) is limited to the papers an employee brings themselves.
+      if (!hasPermission(a, 'document.upload') && !(OWN_DOCUMENT_TYPES as readonly string[]).includes(b.documentType)) throw forbidden('Only HR can add this kind of document');
+      if (b.educationId && !(await c.query('SELECT 1 FROM employee_education WHERE tenant_id=$1 AND id=$2 AND employee_id=$3', [a.tenantId, b.educationId, employeeId])).rows[0]) {
+        throw new ApiError('validation_failed', 422, 'Unknown education entry', [{ path: 'educationId', message: 'not an education entry of this employee' }]);
+      }
+      if (b.previousEmploymentId && !(await c.query('SELECT 1 FROM employee_previous_employment WHERE tenant_id=$1 AND id=$2 AND employee_id=$3', [a.tenantId, b.previousEmploymentId, employeeId])).rows[0]) {
+        throw new ApiError('validation_failed', 422, 'Unknown employment entry', [{ path: 'previousEmploymentId', message: 'not a previous employment of this employee' }]);
+      }
       const fileId = randomUUID();
       await c.query(
         `INSERT INTO stored_files (id, tenant_id, purpose, object_key, original_filename, content_type, size_bytes, checksum_sha256, uploaded_by) VALUES ($1,$2,'employee_document',$3,$4,$5,$6,$7,$8)`,
         [fileId, a.tenantId, `${a.tenantId}/employee_document/${fileId}`, b.filename, b.contentType, b.sizeBytes, b.sha256, a.userId]);
-      const d = (await c.query<{ id: string }>('INSERT INTO employee_documents (tenant_id, employee_id, file_id, document_type, title, expires_on, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
-        [a.tenantId, employeeId, fileId, b.documentType, b.title ?? null, b.expiresOn ?? null, a.userId])).rows[0]!;
+      const d = (await c.query<{ id: string }>(
+        'INSERT INTO employee_documents (tenant_id, employee_id, file_id, document_type, title, expires_on, created_by, education_id, previous_employment_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',
+        [a.tenantId, employeeId, fileId, b.documentType, b.title ?? null, b.expiresOn ?? null, a.userId, b.educationId ?? null, b.previousEmploymentId ?? null])).rows[0]!;
       await this.audit.record(c, a, 'document.declare', 'employee_documents', d.id, null, { employeeId, documentType: b.documentType, sizeBytes: b.sizeBytes });
       return {
         document: view((await c.query(`SELECT ${COLS} FROM employee_documents d JOIN stored_files f ON f.tenant_id=d.tenant_id AND f.id=d.file_id WHERE d.tenant_id=$1 AND d.id=$2`, [a.tenantId, d.id])).rows[0]!),

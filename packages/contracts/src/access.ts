@@ -21,6 +21,8 @@ const loginCode = z.string().max(40).transform(normalizeLoginCode).pipe(z.string
 export const PASSWORD_RULE = 'At least 8 characters, with a letter and a number';
 const newPassword = z.string().min(8, PASSWORD_RULE).max(128).regex(/[A-Za-z]/, PASSWORD_RULE).regex(/[0-9]/, PASSWORD_RULE);
 export const activateLogin = z.object({ email, code: loginCode, password: newPassword }).strict();
+export const changePassword = z.object({ currentPassword: z.string().min(1).max(128), newPassword: newPassword }).strict()
+  .refine((v) => v.currentPassword !== v.newPassword, { message: 'choose a password different from the current one', path: ['newPassword'] });
 export const passwordLogin = z.object({ email, password: z.string().min(1).max(128) }).strict();
 export type LoginCodeIssued = { invitationId: string; employeeId: string; email: string; code: string; expiresAt: string; roleKeys: string[] };
 export const acceptInvitation = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'invalid invitation token') }).strict();

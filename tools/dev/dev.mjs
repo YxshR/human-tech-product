@@ -81,8 +81,6 @@ if (outOfDate || flags.has('--rebuild')) {
 }
 const cli = (args) => { const r = spawnSync('node', ['packages/database/dist/cli.js', ...args], { env, encoding: 'utf8' }); if (r.status !== 0) die(`${args[0]} failed:\n${r.stdout}${r.stderr}`); return r.stdout.trim(); };
 log('Preparing the database …'); cli(['bootstrap']); console.log('  ' + cli(['migrate'])); console.log('  ' + cli(['seed']));
-// Existing companies pick up permissions added to the built-in roles since they were created.
-console.log('  ' + cli(['sync-roles']));
 
 // ---------- 2b. free the ports ----------
 // A leftover API/web from an earlier run keeps the port, so the new one cannot start and sign-in then fails (the old API

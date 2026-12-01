@@ -32,7 +32,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const groups = visibleGroups(perms.data.permissions);
   const actions = visibleActions(perms.data.permissions);
   return (
-    <AppShell groups={groups} actions={actions} unread={unread} email={me.data.email} companies={me.data.companies} tenantId={tenantId!} switchCompany={switchCompany}>
+    <AppShell groups={groups} actions={actions} unread={unread} email={me.data.email} companies={me.data.companies} tenantId={tenantId!} switchCompany={switchCompany}
+      account={{ profile: perms.data.permissions.includes('profile.read_own'), payslips: perms.data.permissions.includes('payslip.read_own') }}>
       {children}
       <ConfirmGuard />
     </AppShell>
