@@ -2,8 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   BankView, EmergencyContactView, IDENTIFIER_PATTERNS, IdentifierType, IdentifierView, PersonalView, ProfileChangeView, createBank, createEmergencyContact, identifierType, normaliseIdentifier,
   requestProfileChange, reviewBank, reviewProfileChange, setIdentifier, updatePersonal,
-} from '@humantech/contracts';
-import { authorizeOnEmployee } from '@humantech/authz';
+} from '@convoy/contracts';
+import { authorizeOnEmployee } from '@convoy/authz';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
@@ -73,7 +73,7 @@ export class ProfileService {
   async addContact(a: RequestAuth, employeeId: string, body: unknown): Promise<EmergencyContactView> {
     const b = createEmergencyContact.parse(body);
     return this.db.run(ctxOf(a), async (c) => {
-      await employeeFor(c, a, employeeId, 'employee.update_sensitive');
+      await employeeFor(c, a, employeeId, 'employee.update_sensitive', { allowOwn: 'profile.update_own_background' });   // employees keep their own list
       const n = (await c.query<{ n: number }>('SELECT count(*)::int n FROM employee_emergency_contacts WHERE tenant_id=$1 AND employee_id=$2', [a.tenantId, employeeId])).rows[0]!.n;
       if (n >= 5) throw new ApiError('conflict', 409, 'At most 5 emergency contacts can be recorded');
       const r = (await c.query('INSERT INTO employee_emergency_contacts (tenant_id, employee_id, name, relationship, phone) VALUES ($1,$2,$3,$4,$5) RETURNING id, name, relationship, phone', [a.tenantId, employeeId, b.name, b.relationship, b.phone])).rows[0]!;
@@ -83,7 +83,7 @@ export class ProfileService {
   }
   async removeContact(a: RequestAuth, employeeId: string, contactId: string): Promise<void> {
     await this.db.run(ctxOf(a), async (c) => {
-      await employeeFor(c, a, employeeId, 'employee.update_sensitive');
+      await employeeFor(c, a, employeeId, 'employee.update_sensitive', { allowOwn: 'profile.update_own_background' });   // employees keep their own list
       const r = await c.query('DELETE FROM employee_emergency_contacts WHERE tenant_id=$1 AND employee_id=$2 AND id=$3', [a.tenantId, employeeId, contactId]);
       if (!r.rowCount) throw notFound('emergency contact');
       await this.audit.record(c, a, 'employee.emergency_contact_remove', 'employees', employeeId, { contactId }, null);

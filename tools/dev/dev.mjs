@@ -76,7 +76,7 @@ const SRC = ['apps/api', 'apps/worker', 'packages/database', 'packages/contracts
 const outOfDate = ['apps/api', 'apps/worker', 'packages/database'].some((d) => !existsSync(`${d}/dist`)) || Math.max(...SRC.map(newest)) > statSync('apps/api/dist/main.js').mtimeMs;
 if (outOfDate || flags.has('--rebuild')) {
   log('Building API, worker and shared packages (first run takes a minute) …');
-  const r = spawnSync('pnpm', ['--filter', '@humantech/api...', '--filter', '@humantech/worker...', '--filter', '@humantech/database...', 'build'], { stdio: 'inherit', env });
+  const r = spawnSync('pnpm', ['--filter', '@convoy/api...', '--filter', '@convoy/worker...', '--filter', '@convoy/database...', 'build'], { stdio: 'inherit', env });
   if (r.status !== 0) die('Build failed.');
 }
 const cli = (args) => { const r = spawnSync('node', ['packages/database/dist/cli.js', ...args], { env, encoding: 'utf8' }); if (r.status !== 0) die(`${args[0]} failed:\n${r.stdout}${r.stderr}`); return r.stdout.trim(); };
@@ -117,7 +117,7 @@ process.on('SIGINT', stop); process.on('SIGTERM', stop);
 
 start('api', 'node', ['apps/api/dist/main.js']);
 start('worker', 'node', ['apps/worker/dist/main.js']);
-start('web', 'pnpm', ['--filter', '@humantech/web', 'dev']);
+start('web', 'pnpm', ['--filter', '@convoy/web', 'dev']);
 
 // ---------- 4. demo data ----------
 async function up(url) { try { return (await fetch(url)).ok; } catch { return false; } }
@@ -125,7 +125,7 @@ let ready = false;
 for (let i = 0; i < 60 && !ready; i++) { ready = await up('http://localhost:4000/health/ready') && await up('http://localhost:3000/dev-idp/.well-known/openid-configuration'); if (!ready) await sleep(1000); }
 if (!ready) die('The API or web app did not start. Look at the [api] / [web] lines above.');
 if (!flags.has('--no-demo')) { log('Creating the demo company …'); const r = spawnSync('node', ['tools/dev/demo-seed.mjs'], { env, encoding: 'utf8' }); console.log(r.stdout + r.stderr); }
-console.log(`\n\x1b[1m\x1b[32m✔ humanTech is running\x1b[0m
+console.log(`\n\x1b[1m\x1b[32m✔ Convoy is running\x1b[0m
   Open       http://localhost:3000        (home page, plans, sign-up)
   Sign in    http://localhost:3000/login  →  e-mail + password, or click a role button
   New login  http://localhost:3000/activate  →  e-mail + login code from an employee's page, then choose a password

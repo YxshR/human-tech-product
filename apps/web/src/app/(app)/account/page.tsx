@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { PASSWORD_RULE } from '@humantech/contracts';
+import { PASSWORD_RULE } from '@convoy/contracts';
 import { api } from '@/lib/api';
 import { getAccessToken } from '@/lib/session';
 import { can, type PageProps } from '@/lib/data';
@@ -44,7 +44,7 @@ export default async function AccountSettings({ searchParams }: PageProps) {
         </Card>
       ) : (
         <Card title="Password">
-          <p className="muted">You sign in with your work account, so your password is managed there (for example in your Google account), not in humanTech.</p>
+          <p className="muted">You sign in with your work account, so your password is managed there (for example in your Google account), not in Convoy.</p>
         </Card>
       )}
       {notes && (

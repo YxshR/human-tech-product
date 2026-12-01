@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { LogoMark } from '@/components/logo';
 import { missingConfig } from '@/lib/config';
 import { DEV_ACCOUNTS, devLoginEnabled } from '@/lib/dev-login';
 import { safeReturnTo } from '@/lib/pkce';
@@ -31,8 +32,8 @@ export default async function Login({ searchParams }: PageProps) {
   return (
     <div className="auth-wrap">
       <main className="card" id="main">
-        <Link href="/" className="logo" aria-label="humanTech home" style={{ textDecoration: 'none' }}>h</Link>
-        <h1>Sign in to human<span style={{ color: 'var(--brand)' }}>Tech</span></h1>
+        <Link href="/" className="logo" aria-label="Convoy home" style={{ textDecoration: 'none' }}><LogoMark size={24} /></Link>
+        <h1>Sign in to Con<span style={{ color: 'var(--brand)' }}>voy</span></h1>
         <p className="muted">Your company&apos;s people, attendance, leave and payroll in one place.</p>
         {error && <div className="flash err" role="alert" style={{ marginTop: 14 }}><Icon name="alert" size={18} /><div><strong>We could not sign you in</strong><span>{error}</span></div></div>}
         <form action="/auth/password" method="post" className="form" style={{ marginTop: 16 }}>

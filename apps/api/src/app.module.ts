@@ -24,7 +24,7 @@ import { FIELD_CRYPTO, ProfileService } from './profile/profile.service';
 import { ProfileController } from './profile/profile.controller';
 import { DocumentsController } from './files/documents.controller';
 import { DocumentsService, FILE_CONFIG } from './files/documents.service';
-import { buildStorage } from '@humantech/storage';
+import { buildStorage } from '@convoy/storage';
 import { FILE_STORAGE, FileStorage } from './files/storage';
 import { OnboardingController } from './onboarding/onboarding.controller';
 import { OnboardingService } from './onboarding/onboarding.service';

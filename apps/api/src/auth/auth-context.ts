@@ -1,4 +1,4 @@
-import { AuthContext } from '@humantech/authz';
+import { AuthContext } from '@convoy/authz';
 
 export interface RequestAuth extends AuthContext {
   email: string;

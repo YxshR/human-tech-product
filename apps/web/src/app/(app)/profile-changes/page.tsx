@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { ProfileChangeView } from '@humantech/contracts';
+import type { ProfileChangeView } from '@convoy/contracts';
 import { can, load, type PageProps } from '@/lib/data';
 import { ActionForm, Card, Details, Empty, NoAccess, Page, Pill, Table, fmtDateTime, humanize } from '@/components/ui';
 

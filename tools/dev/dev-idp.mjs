@@ -34,7 +34,7 @@ const page = (q, error) => `<!doctype html><html lang="en"><meta charset="utf-8"
 h1{margin:0 0 4px;font-size:22px}p{color:#667}label{display:block;font-weight:600;margin:14px 0 4px}input{width:100%;box-sizing:border-box;padding:11px 12px;border:1px solid #cfd3e6;border-radius:10px;font:inherit}
 button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:10px;background:#4f46e5;color:#fff;font:inherit;font-weight:650;cursor:pointer}.err{background:#fde8e8;color:#9b1c1c;padding:10px 12px;border-radius:10px;margin-top:12px}
 .tag{display:inline-block;background:#fff3cd;color:#7a5b00;border-radius:99px;padding:2px 10px;font-size:12px;font-weight:650}ul{padding-left:18px;color:#556;font-size:13px}code{background:#eef;padding:1px 5px;border-radius:5px}a.u{color:#4f46e5;cursor:pointer;text-decoration:underline}</style>
-<main><span class="tag">DEVELOPER SIGN-IN · local only</span><h1>Sign in</h1><p>Test accounts for humanTech. Password for all: <code>${esc(PASSWORD)}</code></p>
+<main><span class="tag">DEVELOPER SIGN-IN · local only</span><h1>Sign in</h1><p>Test accounts for Convoy. Password for all: <code>${esc(PASSWORD)}</code></p>
 <form method="post" action="/authorize">${['client_id', 'redirect_uri', 'state', 'code_challenge', 'scope', 'response_type'].map((k) => `<input type="hidden" name="${k}" value="${esc(q.get(k))}">`).join('')}
 <label for="e">E-mail</label><input id="e" name="email" type="email" required autofocus value="${esc(q.get('email') ?? 'owner@demo.test')}">
 <label for="p">Password</label><input id="p" name="password" type="password" required>${error ? `<div class="err" role="alert">${esc(error)}</div>` : ''}

@@ -9,7 +9,7 @@ const securityHeaders = [
 const nextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
-  transpilePackages: ['@humantech/contracts'],
+  transpilePackages: ['@convoy/contracts'],
   async headers() { return [{ source: '/:path*', headers: securityHeaders }]; },
 };
 export default nextConfig;

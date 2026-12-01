@@ -1,5 +1,5 @@
 {
-  "name": "@humantech/payroll-engine",
+  "name": "@convoy/payroll-engine",
   "version": "0.1.0",
   "private": true,
   "main": "dist/index.js",

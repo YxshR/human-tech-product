@@ -1,4 +1,4 @@
-import type { LineView, RunItemView } from '@humantech/contracts';
+import type { LineView, RunItemView } from '@convoy/contracts';
 import { loadOr404, type PageProps } from '@/lib/data';
 import { Card, Empty, Page, Table, humanize, inr } from '@/components/ui';
 

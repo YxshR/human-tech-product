@@ -1,4 +1,4 @@
-import { JobRunner, PermanentJobError } from '@humantech/jobs';
+import { JobRunner, PermanentJobError } from '@convoy/jobs';
 import { z } from 'zod';
 import { registerInvitation } from './handlers/invitation';
 import { registerPayroll } from './handlers/payroll';

@@ -1,6 +1,6 @@
-import { createPool } from '@humantech/database';
-import { JobRunner, PostgresJobQueue } from '@humantech/jobs';
-import { buildStorage } from '@humantech/storage';
+import { createPool } from '@convoy/database';
+import { JobRunner, PostgresJobQueue } from '@convoy/jobs';
+import { buildStorage } from '@convoy/storage';
 import { loadConfig } from './config';
 import { registerHandlers } from './registry';
 import { LogMailer, SmtpMailer } from './mailer';

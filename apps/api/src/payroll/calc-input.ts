@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import { ComponentDef, D, EmployeeInput, Rule } from '@humantech/payroll-engine';
+import { ComponentDef, D, EmployeeInput, Rule } from '@convoy/payroll-engine';
 import { lateDeductionDays } from '../attendance/derive';
 
 export interface PeriodRow { id: string; payGroupId: string; code: string; start: string; end: string; attendanceLockedAt: Date | null; status: string }

@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import {
   AssetView, EducationView, PreviousEmploymentView, ProfessionalView, addEducation, addPreviousEmployment, issueAsset, returnAsset,
-} from '@humantech/contracts';
+} from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';

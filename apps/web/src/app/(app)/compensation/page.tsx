@@ -1,4 +1,4 @@
-import { COMPONENT_TYPES, STATUTORY_GROUPS, SUPPORTED_METHODS, type AssignmentView, type ComponentView, type StructureView } from '@humantech/contracts';
+import { COMPONENT_TYPES, STATUTORY_GROUPS, SUPPORTED_METHODS, type AssignmentView, type ComponentView, type StructureView } from '@convoy/contracts';
 import { can, load, today, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Card, Details, Empty, Page, Pill, Table, Tabs, dash, fmtDate, humanize, inr, NoAccess } from '@/components/ui';
 

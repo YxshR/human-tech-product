@@ -1,4 +1,4 @@
-import type { CustomFieldView } from '@humantech/contracts';
+import type { CustomFieldView } from '@convoy/contracts';
 import { can, load } from '@/lib/data';
 import { ActionForm, Card, Empty, KV, type FieldSpec, NoAccess } from '@/components/ui';
 

@@ -1,5 +1,5 @@
 {
-  "name": "@humantech/database",
+  "name": "@convoy/database",
   "version": "0.1.0",
   "private": true,
   "main": "dist/index.js",
@@ -14,11 +14,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@humantech/authz": "workspace:*",
+    "@convoy/authz": "workspace:*",
     "pg": "^8.13.1"
   },
   "devDependencies": {
     "@types/pg": "^8.11.10",
-    "@humantech/contracts": "workspace:*"
+    "@convoy/contracts": "workspace:*"
   }
 }

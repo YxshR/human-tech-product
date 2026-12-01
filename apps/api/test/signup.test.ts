@@ -50,6 +50,31 @@ describe('self-service sign-up', () => {
     }
   });
 
+  it('Customize is sized by the company and priced from the published rates', async () => {
+    const h = await asNewcomer('ss-sized');
+    const r = await create(h, { planCode: 'customize', companyName: 'Sized Ltd', employees: 250, branches: 15 });
+    expect(r.status).toBe(201);
+    const tenantId = r.body.data.tenantId as string;
+    const sub = (await w.admin.query(`SELECT employee_limit_override e, branch_limit_override b, monthly_price_override::text p FROM subscriptions WHERE tenant_id=$1`, [tenantId])).rows[0];
+    expect(sub).toEqual({ e: 250, b: 15, p: '22749.00' });   // 2,999 + 100x60 + 150x45 + 14x500
+    const bill = await w.h.http().get('/billing').set({ ...h, 'X-Tenant-Id': tenantId });
+    expect(bill.status).toBe(200);
+    expect(bill.body.data.plan).toMatchObject({ code: 'customize', maxActiveEmployees: 250, maxBranches: 15, monthlyPrice: '22749.00' });
+  });
+
+  it('a Customize company that names no size gets the default one; other plans cannot be sized', async () => {
+    const r = await create(await asNewcomer('ss-default'), { planCode: 'customize', companyName: 'Default Size Ltd' });
+    expect(r.status).toBe(201);
+    const sub = (await w.admin.query(`SELECT employee_limit_override e, branch_limit_override b, monthly_price_override::text p FROM subscriptions WHERE tenant_id=$1`, [r.body.data.tenantId])).rows[0];
+    expect(sub).toEqual({ e: 100, b: 2, p: '9499.00' });   // 2,999 + 100x60 + 1x500
+    const h = await asNewcomer('ss-badsize');
+    expect((await create(h, { planCode: 'pro', companyName: 'Pro Sized Ltd', employees: 100, branches: 2 })).status).toBe(422);
+    expect((await create(h, { planCode: 'customize', companyName: 'Too Big Ltd', employees: 6000, branches: 2 })).status).toBe(422);
+    expect((await create(h, { planCode: 'customize', companyName: 'Odd Ltd', employees: 105, branches: 2 })).status).toBe(422);
+    expect((await create(h, { planCode: 'customize', companyName: 'No Branch Ltd', employees: 100, branches: 0 })).status).toBe(422);
+    expect((await w.h.http().get('/me').set(h)).body.data.companies).toEqual([]);
+  });
+
   it('two companies may share a name', async () => {
     const a = await create(await asNewcomer('ss-dup-a'), { planCode: 'free', companyName: 'Same Name' });
     const b = await create(await asNewcomer('ss-dup-b'), { planCode: 'free', companyName: 'Same Name' });

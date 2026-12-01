@@ -1,7 +1,7 @@
 import { PERMISSION_KEYS, PermissionKey } from './permissions';
 
 /**
- * Tenant roles. "Platform Admin / Support" are humantech staff (platform_staff table) and
+ * Tenant roles. "Platform Admin / Support" are Convoy staff (platform_staff table) and
  * are deliberately NOT tenant roles: they never browse tenant data except through an
  * approved, time-limited support grant (see support_access_grants).
  *

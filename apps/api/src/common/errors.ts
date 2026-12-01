@@ -1,4 +1,4 @@
-import { ErrorCode } from '@humantech/contracts';
+import { ErrorCode } from '@convoy/contracts';
 
 export class ApiError extends Error {
   constructor(

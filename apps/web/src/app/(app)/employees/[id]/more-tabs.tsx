@@ -1,4 +1,4 @@
-import type { PayGroupView, AssignmentView, LeaveBalanceView, LeaveLedgerEntry, LeaveTypeView, StructureView } from '@humantech/contracts';
+import type { PayGroupView, AssignmentView, LeaveBalanceView, LeaveLedgerEntry, LeaveTypeView, StructureView } from '@convoy/contracts';
 import { can, load, today } from '@/lib/data';
 import { ActionButton, ActionForm, Card, Details, Empty, Pill, Table, dash, fmtDate, humanize, inr, NoAccess } from '@/components/ui';
 

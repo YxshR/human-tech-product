@@ -1,10 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { authorizeOnEmployee } from '@humantech/authz';
+import { authorizeOnEmployee } from '@convoy/authz';
 import {
   AssignmentView, ComponentVersionView, ComponentView, StructureView, createComponent, createComponentVersion, createStructure, proposeAssignment,
   reviewAssignment, updateComponent, updateStructure,
-} from '@humantech/contracts';
+} from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';

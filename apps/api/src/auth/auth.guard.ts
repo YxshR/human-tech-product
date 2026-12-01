@@ -1,7 +1,7 @@
 import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
-import { PermissionKey, isPermissionKey, requireMfaForCritical, sensitivityOf } from '@humantech/authz';
+import { PermissionKey, isPermissionKey, requireMfaForCritical, sensitivityOf } from '@convoy/authz';
 import { Database } from '../db';
 import { ApiError, forbidden, notFound, unauthenticated } from '../common/errors';
 import { NO_TENANT_KEY, PERMISSION_KEY, PUBLIC_KEY } from './decorators';

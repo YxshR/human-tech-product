@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { AuditView, auditQuery, decodeCursor, encodeCursor } from '@humantech/contracts';
+import { AuditView, auditQuery, decodeCursor, encodeCursor } from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { ApiError } from '../common/errors';

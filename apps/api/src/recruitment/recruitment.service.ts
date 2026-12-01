@@ -1,10 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { hasPermission, inBranchScope } from '@humantech/authz';
+import { hasPermission, inBranchScope } from '@convoy/authz';
 import {
   ActivityView, CandidateView, ClientView, JobView, StageHistoryView, addActivity, candidateListQuery, changeStage, convertCandidate, createCandidate, createClient, createJob,
   decodeCursor, encodeCursor, setCallStatus, setCandidateCompensation, updateCandidate, updateClient, updateJob,
-} from '@humantech/contracts';
+} from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';

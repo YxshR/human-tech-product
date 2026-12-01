@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
-import { withContext } from '@humantech/database';
+import { withContext } from '@convoy/database';
 import { Job, JobQueue, PermanentJobError } from './types';
 
 export interface HandlerContext {

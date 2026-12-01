@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { LogoMark } from './logo';
 import type { ReactNode } from 'react';
 import { cookies } from 'next/headers';
 import { Icon } from './icons';
@@ -9,7 +10,7 @@ export async function SiteHeader() {
   return (
     <header className="site-head">
       <div className="site-wrap site-head-in">
-        <Link href="/" className="site-brand"><span className="logo" aria-hidden="true">h</span><span className="brand">human<span>Tech</span></span></Link>
+        <Link href="/" className="site-brand"><span className="logo" aria-hidden="true"><LogoMark size={20} /></span><span className="brand">Con<span>voy</span></span></Link>
         <nav className="site-nav" aria-label="Main">
           <Link href="/#features">Features</Link><Link href="/#how">How it works</Link><Link href="/pricing">Pricing</Link><Link href="/#faq">FAQ</Link>
         </nav>
@@ -28,12 +29,12 @@ export function SiteFooter() {
   return (
     <footer className="site-foot">
       <div className="site-wrap site-foot-in">
-        <div><div className="site-brand"><span className="logo" aria-hidden="true">h</span><span className="brand">human<span>Tech</span></span></div>
+        <div><div className="site-brand"><span className="logo" aria-hidden="true"><LogoMark size={20} /></span><span className="brand">Con<span>voy</span></span></div>
           <p className="muted" style={{ maxWidth: 320 }}>HR, attendance, leave and payroll for growing Indian companies.</p></div>
         <div><strong>Product</strong><Link href="/#features">Features</Link><Link href="/pricing">Pricing</Link><Link href="/#faq">FAQ</Link></div>
         <div><strong>Account</strong><Link href="/login">Sign in</Link><Link href="/signup">Get started</Link></div>
       </div>
-      <div className="site-wrap muted site-legal">© {new Date().getFullYear()} humanTech. All rights reserved.</div>
+      <div className="site-wrap muted site-legal">© {new Date().getFullYear()} Convoy. All rights reserved.</div>
     </footer>
   );
 }
@@ -43,6 +44,16 @@ export const Section = ({ id, title, lead, children, tone }: { id?: string; titl
 );
 
 import { PLANS } from '@/lib/plans';
+import { PlanBuilder } from './plan-builder';
+
+/** The "size your own plan" section the Customize card jumps to. Lives on every page that shows the plan cards. */
+export function PlanBuilderSection({ employees, branches }: { employees?: number; branches?: number }) {
+  return (
+    <Section id="build" title="Customize: set your own size" lead="Move the two meters to match your company. You pay for the size you choose, and you see exactly how the price is made up.">
+      <PlanBuilder mode="link" employees={employees} branches={branches} />
+    </Section>
+  );
+}
 export function PlanCards() {
   return (
     <div className="plan-grid">
@@ -50,11 +61,13 @@ export function PlanCards() {
         <article key={p.code} className={`plan ${p.highlight ? 'hot' : ''}`}>
           {p.highlight && <span className="plan-flag">Most popular</span>}
           <h3>{p.name}</h3><p className="muted">{p.tagline}</p>
-          <div className="plan-price">{p.price ? <><strong>{p.price}</strong><span> {p.per}</span></> : <strong>Tailored quote</strong>}</div>
+          <div className="plan-price"><strong>{p.price}</strong><span> {p.per}</span></div>
           <ul className="plan-list"><li><Icon name="users" size={16} />{p.people}</li><li><Icon name="building" size={16} />{p.branches}</li></ul>
           <ul className="plan-feat">{p.features.map((f) => <li key={f}><Icon name="check" size={16} />{f}</li>)}</ul>
-          <Link className={`btn block ${p.highlight ? 'primary' : ''}`} href={`/signup?plan=${p.code}`}>{p.cta}</Link>
-          <span className="hint" style={{ textAlign: 'center' }}>{p.code === 'free' ? 'Free for good. No card needed.' : '14-day trial. No card needed.'}</span>
+          {p.code === 'customize'
+            ? <a className="btn block" href="#build">{p.cta}</a>
+            : <Link className={`btn block ${p.highlight ? 'primary' : ''}`} href={`/signup?plan=${p.code}`}>{p.cta}</Link>}
+          <span className="hint" style={{ textAlign: 'center' }}>{p.code === 'free' ? 'Free for good. No card needed.' : p.code === 'customize' ? 'You choose the size next. 14-day trial.' : '14-day trial. No card needed.'}</span>
         </article>
       ))}
     </div>
@@ -64,6 +77,7 @@ export function PlanCards() {
 export const FAQ_ITEMS: Array<[string, string]> = [
   ['How do I get started?', 'Sign in with Google, choose a plan and name your company. Your company is created straight away and you can start adding people.'],
   ['Do I have to pay to start?', 'No. The Free plan is free for small teams, and Pro and Customize begin with a 14-day trial. No card is needed to sign up.'],
+  ['How does the Customize price work?', 'You choose how many employees and branches you need with two meters and the monthly price follows: a platform fee that includes your first branch, a rate per employee that gets lower as you grow, and a flat amount for each extra branch. You see the full breakdown before you sign up.'],
   ['Can I change plans later?', 'Yes. Ask us and we move you up or down; your data stays exactly where it is.'],
   ['Is it built for Indian payroll?', 'Amounts are in rupees, dates and cut-offs follow India time, and statutory rules (PF, ESI, professional tax, TDS and so on) are set up as data and approved by a second person before they are used. We do not ship hidden defaults.'],
   ['How is our data protected?', 'Every company is isolated at the database level. Sensitive identifiers are encrypted, every change is recorded in an audit log, and payroll needs a second person to approve.'],

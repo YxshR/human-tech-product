@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PoolClient } from 'pg';
-import { CreateEmployee, EmployeeView, UpdateEmployee, decodeCursor, encodeCursor } from '@humantech/contracts';
-import { authorizeOnEmployee, hasPermission, inBranchScope, redact } from '@humantech/authz';
+import { CreateEmployee, EmployeeView, UpdateEmployee, decodeCursor, encodeCursor } from '@convoy/contracts';
+import { authorizeOnEmployee, hasPermission, inBranchScope, redact } from '@convoy/authz';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { ApiError, forbidden, notFound } from '../common/errors';

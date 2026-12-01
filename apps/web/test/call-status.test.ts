@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CALL_STATUSES } from '@humantech/contracts';
+import { CALL_STATUSES } from '@convoy/contracts';
 import { CALL_LABEL, CALL_ORDER } from '../src/lib/call-labels';
 
 describe('call status dropdown', () => {

@@ -1,6 +1,6 @@
 import { Injectable, OnApplicationShutdown } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
-import { createPool, withContext } from '@humantech/database';
+import { createPool, withContext } from '@convoy/database';
 
 export const DB_URL = Symbol('DB_URL');
 

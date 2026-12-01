@@ -6,7 +6,7 @@ import {
   ROLE_KEYS,
   permissionDomain,
   sensitivityOf,
-} from '@humantech/authz';
+} from '@convoy/authz';
 import { withContext } from './context';
 
 /** Upserts the global permission catalogue (owner connection). Idempotent. */

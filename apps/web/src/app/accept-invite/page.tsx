@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers';
+import { LogoMark } from '@/components/logo';
 import { redirect } from 'next/navigation';
 import { api, ApiFailure } from '@/lib/api';
 import { tenantCookie } from '@/lib/session';
@@ -29,8 +30,8 @@ export default async function AcceptInvite({ searchParams }: PageProps) {
   return (
     <div className="auth-wrap">
       <main className="card" id="main">
-        <div className="logo" aria-hidden="true">h</div>
-        <h1>Join your company on humanTech</h1>
+        <div className="logo" aria-hidden="true"><LogoMark size={24} /></div>
+        <h1>Join your company on Convoy</h1>
         {sp.error && <div className="flash err" role="alert" style={{ marginTop: 14 }}><Icon name="alert" size={18} /><div><strong>We could not use this invitation</strong><span>{sp.error}</span></div></div>}
         {valid ? (
           <>

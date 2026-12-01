@@ -56,6 +56,27 @@ const users = (await call(owner, 'GET', '/access/users', undefined, tenant)).dat
 const login = users.find((x) => x.email === 'employee@demo.test');
 const emp = ((await call(owner, 'GET', '/employees?limit=100', undefined, tenant)).data ?? []).find((e) => e.workEmail === 'employee@demo.test');
 if (login && emp && !login.employeeId) { await call(owner, 'PUT', `/employees/${emp.id}/login`, { userId: login.userId }, tenant); console.log('  linked employee@demo.test to', emp.firstName); }
+// ---- demo leave types: casual, sick and earned leave, each with an active policy, then one accrual run -----------------
+// Only when the company has no leave types yet, so a second run changes nothing.
+try {
+  const types = (await call(owner, 'GET', '/leave/types', undefined, tenant)).data ?? [];
+  if (types.length === 0) {
+    const fyStart = (() => { const d = new Date(Date.now() + 5.5 * 3600_000); const y = d.getUTCMonth() >= 3 ? d.getUTCFullYear() : d.getUTCFullYear() - 1; return `${y}-04-01`; })();
+    const plans = [
+      [{ code: 'CL', name: 'Casual leave' }, { accrualFrequency: 'monthly', accrualDays: '1', carryForwardMaxDays: '0' }],
+      [{ code: 'SL', name: 'Sick leave' }, { accrualFrequency: 'yearly', accrualDays: '7', carryForwardMaxDays: '0' }],
+      [{ code: 'EL', name: 'Earned leave' }, { accrualFrequency: 'monthly', accrualDays: '1.25', carryForwardMaxDays: '30', eligibleAfterDays: 90 }],
+    ];
+    for (const [type, policy] of plans) {
+      const t = (await call(owner, 'POST', '/leave/types', type, tenant)).data;
+      const pol = (await call(owner, 'POST', '/leave/policies', { leaveTypeId: t.id, effectiveFrom: fyStart, ...policy }, tenant)).data;
+      await call(owner, 'POST', `/leave/policies/${pol.id}/activate`, {}, tenant);
+    }
+    const run = (await call(owner, 'POST', '/leave/accrual/run', {}, tenant)).data;
+    console.log(`  leave: casual, sick and earned leave set up; ${run?.granted ?? 0} balance grants`);
+  }
+} catch (e) { console.log('  leave types skipped -', String(e.message).slice(0, 160)); }
+
 // ---- recruiter demo: a desk, a few jobs and candidates, a target and an incentive -------------------------------------
 // Only on the first run (no clients yet), so running the seed again never duplicates any of it.
 try {

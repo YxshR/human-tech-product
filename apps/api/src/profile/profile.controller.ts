@@ -15,9 +15,9 @@ export class ProfileController {
 
   @Get('employees/:id/emergency-contacts') @RequirePermission('employee.read_sensitive', 'profile.read_own')
   async contacts(@Req() req: Request, @Param('id', uuidParam) id: string) { return { data: await this.svc.listContacts(req.auth!, id) }; }
-  @Post('employees/:id/emergency-contacts') @HttpCode(201) @RequirePermission('employee.update_sensitive')
+  @Post('employees/:id/emergency-contacts') @HttpCode(201) @RequirePermission('employee.update_sensitive', 'profile.update_own_background')
   async addContact(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.addContact(req.auth!, id, body) }; }
-  @Delete('employees/:id/emergency-contacts/:contactId') @HttpCode(204) @RequirePermission('employee.update_sensitive')
+  @Delete('employees/:id/emergency-contacts/:contactId') @HttpCode(204) @RequirePermission('employee.update_sensitive', 'profile.update_own_background')
   async removeContact(@Req() req: Request, @Param('id', uuidParam) id: string, @Param('contactId', uuidParam) cid: string) { await this.svc.removeContact(req.auth!, id, cid); }
 
   @Get('employees/:id/identifiers') @RequirePermission('employee.read_identifiers', 'profile.read_own')

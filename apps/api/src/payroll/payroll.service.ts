@@ -1,12 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { authorizeOnEmployee } from '@humantech/authz';
+import { authorizeOnEmployee } from '@convoy/authz';
 import {
   AdjustmentView, ExceptionView, LineView, PayGroupView, PayslipView, PeriodView, RunItemView, RunView, correctRun, createAdjustment, createPayGroup, createRun, decodeCursor,
   encodeCursor, generatePeriod, itemsQuery, paySetup, rejectRun, resolveException, reviewAdjustment, updatePayGroup,
-} from '@humantech/contracts';
-import { ENGINE_VERSION, EmployeeInput, calculateRun } from '@humantech/payroll-engine';
-import { PostgresJobProducer } from '@humantech/jobs';
+} from '@convoy/contracts';
+import { ENGINE_VERSION, EmployeeInput, calculateRun } from '@convoy/payroll-engine';
+import { PostgresJobProducer } from '@convoy/jobs';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';

@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { PASSWORD_RULE } from '@humantech/contracts';
+import { LogoMark } from '@/components/logo';
+import { PASSWORD_RULE } from '@convoy/contracts';
 import { Icon } from '@/components/icons';
 import { readAuthMsg } from '@/lib/session';
 
@@ -12,7 +13,7 @@ export default async function Activate() {
   return (
     <div className="auth-wrap">
       <main className="card" id="main">
-        <Link href="/" className="logo" aria-label="humanTech home" style={{ textDecoration: 'none' }}>h</Link>
+        <Link href="/" className="logo" aria-label="Convoy home" style={{ textDecoration: 'none' }}><LogoMark size={24} /></Link>
         <h1>Set up your sign-in</h1>
         <p className="muted">First time here? Enter the e-mail address and the login code your company gave you, then choose your own password.</p>
         {msg && <div className="flash err" role="alert" style={{ marginTop: 14 }}><Icon name="alert" size={18} /><div><strong>That did not work</strong><span>{msg}</span></div></div>}

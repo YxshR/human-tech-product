@@ -1,7 +1,7 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ZodError } from 'zod';
-import { ErrorCode, SQLSTATE_TO_ERROR } from '@humantech/contracts';
+import { ErrorCode, SQLSTATE_TO_ERROR } from '@convoy/contracts';
 import { ApiError } from './errors';
 
 const HTTP_CODES: Record<number, ErrorCode> = {

@@ -2,7 +2,7 @@
 
 Status: accepted
 
-Creating a company, switching payroll on, and loading statutory rules are things a company must never self-serve. They are performed by humanTech staff with the **system** database role through `packages/database` commands (README → "Operating the platform"). Each action is audited with `source='system'` and the operator's e-mail. Rule sets enter as `in_review` and need approval by a **different** operator (enforced in the database). No statutory value is shipped in code; `docs/compliance/statutory-onboarding.md` lists what must be loaded and verified before a company's first real payroll.
+Creating a company, switching payroll on, and loading statutory rules are things a company must never self-serve. They are performed by Convoy staff with the **system** database role through `packages/database` commands (README → "Operating the platform"). Each action is audited with `source='system'` and the operator's e-mail. Rule sets enter as `in_review` and need approval by a **different** operator (enforced in the database). No statutory value is shipped in code; `docs/compliance/statutory-onboarding.md` lists what must be loaded and verified before a company's first real payroll.
 
 A staff web console is a possible later addition; the CLI already covers the controls that matter.
 

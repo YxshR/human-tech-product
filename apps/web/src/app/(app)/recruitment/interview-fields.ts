@@ -1,4 +1,4 @@
-import { INTERVIEW_MODES, type CandidateView } from '@humantech/contracts';
+import { INTERVIEW_MODES, type CandidateView } from '@convoy/contracts';
 import { humanize, type FieldSpec } from '@/components/ui';
 
 /** The schedule form, shared with the candidate page (which leaves out the candidate). */

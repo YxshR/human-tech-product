@@ -1,4 +1,4 @@
-import type { AttendancePolicyView, ShiftView } from '@humantech/contracts';
+import type { AttendancePolicyView, ShiftView } from '@convoy/contracts';
 import { employeeOptions, load, today, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Card, Page, Pill, Table, Tabs, fmtDate, humanize, NoAccess } from '@/components/ui';
 

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { NOTIFICATION_EVENTS, type NotificationView, type PreferenceView } from '@humantech/contracts';
+import { NOTIFICATION_EVENTS, type NotificationView, type PreferenceView } from '@convoy/contracts';
 import { api } from '@/lib/api';
 import { submit } from '@/lib/actions';
 import { load, type Paged, type PageProps } from '@/lib/data';

@@ -1,5 +1,5 @@
 {
-  "name": "@humantech/worker",
+  "name": "@convoy/worker",
   "version": "0.1.0",
   "private": true,
   "main": "dist/main.js",
@@ -11,9 +11,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@humantech/database": "workspace:*",
-    "@humantech/jobs": "workspace:*",
-    "@humantech/storage": "workspace:*",
+    "@convoy/database": "workspace:*",
+    "@convoy/jobs": "workspace:*",
+    "@convoy/storage": "workspace:*",
     "nodemailer": "6.9.16",
     "pdf-lib": "1.17.1",
     "pg": "^8.13.1",

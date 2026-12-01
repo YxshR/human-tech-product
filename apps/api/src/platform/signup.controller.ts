@@ -1,7 +1,7 @@
 import { Body, Controller, HttpCode, Inject, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { ROLES, ROLE_KEYS } from '@humantech/authz';
-import { createMyCompany } from '@humantech/contracts';
+import { ROLES, ROLE_KEYS } from '@convoy/authz';
+import { CUSTOM_PLAN, createMyCompany, customPlanQuote } from '@convoy/contracts';
 import { NoTenant } from '../auth/decorators';
 import { Database } from '../db';
 import { ApiError } from '../common/errors';
@@ -34,8 +34,11 @@ export class SignupController {
     if (has.rowCount) throw new ApiError('conflict', 409, 'You already belong to a company.');
 
     const roles = ROLE_KEYS.map((key) => ({ key, name: ROLES[key].name, permissions: [...ROLES[key].permissions] }));
+    // Customize is sized by the company: the price is worked out here from the published rates, never taken from the browser.
+    const size = b.planCode === 'customize' ? customPlanQuote(b.employees ?? CUSTOM_PLAN.employees.default, b.branches ?? CUSTOM_PLAN.branches.default) : null;
     const tenantId = await this.db.run({ userId }, async (c) =>
-      (await c.query<{ t: string }>('SELECT app.create_company_for_user($1,$2,$3,$4::jsonb) AS t', [userId, b.companyName, b.planCode, JSON.stringify(roles)])).rows[0]!.t);
+      (await c.query<{ t: string }>('SELECT app.create_company_for_user($1,$2,$3,$4::jsonb,$5,$6,$7) AS t',
+        [userId, b.companyName, b.planCode, JSON.stringify(roles), size?.employees ?? null, size?.branches ?? null, size ? `${size.total}.00` : null])).rows[0]!.t);
     return { data: { tenantId } };
   }
 }

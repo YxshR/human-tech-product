@@ -1,6 +1,6 @@
 import { Body, Controller, HttpCode, Inject, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { activateLogin, changePassword, passwordLogin } from '@humantech/contracts';
+import { activateLogin, changePassword, passwordLogin } from '@convoy/contracts';
 import { Database } from '../db';
 import { ApiError, notFound } from '../common/errors';
 import { parse } from '../common/zod';

@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Pu
 import type { Request } from 'express';
 import { RequirePermission } from '../auth/decorators';
 import { uuidParam } from '../common/params';
-import { scheduleInterviewFor } from '@humantech/contracts';
+import { scheduleInterviewFor } from '@convoy/contracts';
 import { RecruiterService } from './recruiter.service';
 
 @Controller()

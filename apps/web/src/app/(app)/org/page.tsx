@@ -1,4 +1,4 @@
-import type { BranchView, HolidayView, OrgItemView } from '@humantech/contracts';
+import type { BranchView, HolidayView, OrgItemView } from '@convoy/contracts';
 import { can, load, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Card, Empty, Page, Pill, Table, Tabs, fmtDate, dash, NoAccess } from '@/components/ui';
 

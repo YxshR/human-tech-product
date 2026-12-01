@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { createPool, withContext } from '@humantech/database';
+import { createPool, withContext } from '@convoy/database';
 import { Job, JobRunner, PermanentJobError, PostgresJobProducer, PostgresJobQueue } from '../src';
 
 let app: Pool, system: Pool, admin: Pool;

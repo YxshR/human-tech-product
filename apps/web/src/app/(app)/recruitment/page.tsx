@@ -4,7 +4,7 @@ import {
   CALL_STATUSES, CANDIDATE_STAGES, CLIENT_STATUSES, EARNING_KINDS, INTERVIEW_OUTCOMES, JD_ACTIVITY, VIEW_ENTITIES,
   type CandidateView, type ClientView, type CustomFieldView, type EarningView, type InterviewView, type JobView, type PerformanceView,
   type PlacementView, type RecruiterView, type ViewView,
-} from '@humantech/contracts';
+} from '@convoy/contracts';
 import { can, load, loadPaged, options, today, type PageProps, type Sp } from '@/lib/data';
 import { ActionForm, Callout, Card, Details, Empty, NoAccess, Page, Pager, Pill, Table, Tabs, Tiles, fmtDate, fmtDateTime, fmtMonth, humanize, inr } from '@/components/ui';
 import { CallStatusSelect } from '@/components/call-status';

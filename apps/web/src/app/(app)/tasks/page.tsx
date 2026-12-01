@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { TASK_PRIORITIES, type CandidateView, type MyTaskItem } from '@humantech/contracts';
+import { TASK_PRIORITIES, type CandidateView, type MyTaskItem } from '@convoy/contracts';
 import { can, load, loadPaged, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Callout, Card, Empty, NoAccess, Page, Pill, Table, Tabs, Tiles, fmtDateTime, humanize } from '@/components/ui';
 

@@ -1,4 +1,4 @@
-import { ACCRUAL_FREQUENCIES, type LeavePolicyView, type LeaveTypeView } from '@humantech/contracts';
+import { ACCRUAL_FREQUENCIES, type LeavePolicyView, type LeaveTypeView } from '@convoy/contracts';
 import { load, today, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Card, Page, Pill, Table, Tabs, fmtDate, humanize, NoAccess } from '@/components/ui';
 

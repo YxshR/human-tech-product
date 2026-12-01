@@ -1,4 +1,4 @@
-import type { BillingView } from '@humantech/contracts';
+import type { BillingView } from '@convoy/contracts';
 import { load, type PageProps } from '@/lib/data';
 import { Callout, Card, Empty, KV, Meter, NoAccess, Page, Pill, Table, fmtDate, inr } from '@/components/ui';
 
@@ -17,10 +17,10 @@ export default async function Billing({ searchParams }: PageProps) {
           <div className="grid2" style={{ maxWidth: 900 }}>
             <Card title="Your plan" wide>
               <KV items={[
-                ['Plan', <strong key="p">{b.plan?.name ?? 'No plan'}</strong>], ['Price', b.plan?.monthlyPrice ? `${inr(b.plan.monthlyPrice)} a month` : 'Free'], ['Status', b.subscription ? <Pill key="s">{b.subscription.status}</Pill> : '—'],
+                ['Plan', <strong key="p">{b.plan?.name ?? 'No plan'}</strong>], ...(b.plan?.code === 'customize' && b.plan.maxActiveEmployees ? [['Size', `${b.plan.maxActiveEmployees.toLocaleString('en-IN')} employees · ${b.plan.maxBranches ?? 1} ${b.plan.maxBranches === 1 ? 'branch' : 'branches'}`] as [string, string]] : []), ['Price', b.plan?.monthlyPrice ? `${inr(b.plan.monthlyPrice)} a month` : 'Free'], ['Status', b.subscription ? <Pill key="s">{b.subscription.status}</Pill> : '—'],
                 ...(b.subscription?.currentPeriodEnd ? [['Renews on', fmtDate(b.subscription.currentPeriodEnd)] as [string, string]] : []),
               ]} />
-              <p className="muted" style={{ marginTop: 16 }}>To move to a different plan, contact the humanTech team. Your data stays exactly where it is.</p>
+              <p className="muted" style={{ marginTop: 16 }}>To move to a different plan, contact the Convoy team. Your data stays exactly where it is.</p>
             </Card>
             <Card title="Usage" desc="What you are using against your plan's limits." wide>
               <div className="stack">

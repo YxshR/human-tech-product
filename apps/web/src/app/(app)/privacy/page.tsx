@@ -1,4 +1,4 @@
-import { PRIVACY_REQUEST_TYPES, PRIVACY_TRANSITIONS, RETENTION_ENTITIES, type PrivacyRequestView, type RetentionView } from '@humantech/contracts';
+import { PRIVACY_REQUEST_TYPES, PRIVACY_TRANSITIONS, RETENTION_ENTITIES, type PrivacyRequestView, type RetentionView } from '@convoy/contracts';
 import { can, employeeOptions, load, type PageProps } from '@/lib/data';
 import { ActionForm, Card, Page, Pill, Table, Tabs, fmtDate, humanize, NoAccess } from '@/components/ui';
 
@@ -33,7 +33,7 @@ async function Requests({ manage }: { manage: boolean }) {
             ]} />
           ) },
         ]} empty="No requests." />
-        <p className="muted">Requests must be answered within 30 days. Completing an erasure request records the decision; removing data itself is done by the humanTech team.</p>
+        <p className="muted">Requests must be answered within 30 days. Completing an erasure request records the decision; removing data itself is done by the Convoy team.</p>
       </Card>
       <Card title={manage ? 'Log a request' : 'Make a request'}>
         <ActionForm path="/privacy-requests" back={back} ok="Request recorded" button="Submit" fields={[
@@ -52,7 +52,7 @@ async function Retention() {
     <>
       <Card wide>
         <Table rows={rows} cols={[{ h: 'Data', c: (r) => humanize(r.entityType) }, { h: 'Keep for (months)', right: true, c: (r) => r.retainMonths }, { h: 'Then', c: (r) => humanize(r.actionAfter) }, { h: 'Legal basis', c: (r) => r.legalBasis ?? '—' }]} empty="No retention rules set." />
-        <p className="muted">Rules are recorded here. Applying them is a deliberate, reviewed step by the humanTech team; nothing is deleted automatically.</p>
+        <p className="muted">Rules are recorded here. Applying them is a deliberate, reviewed step by the Convoy team; nothing is deleted automatically.</p>
       </Card>
       <Card title="Set a rule">
         <ActionForm method="PUT" path="/retention-policies" back="/privacy?tab=retention" ok="Retention rule saved" button="Save" fields={[

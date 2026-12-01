@@ -1,10 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { authorizeOnEmployee, hasPermission } from '@humantech/authz';
+import { authorizeOnEmployee, hasPermission } from '@convoy/authz';
 import {
   BillingView, CUSTOM_COLUMN_RE, CustomFieldView, CustomValueType, PRIVACY_TRANSITIONS, PrivacyRequestView, RetentionView, VIEW_ENTITIES, ViewView,
   createCustomField, createPrivacyRequest, createView, setCustomValues, setRetention, updateCustomField, updatePrivacyRequest, updateView,
-} from '@humantech/contracts';
+} from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
@@ -258,7 +258,8 @@ export class SettingsService {
                 (SELECT count(*) FROM branches WHERE tenant_id=$1 AND status='active')::text AS br`, [a.tenantId])).rows[0]!;
       const inv = (await c.query(`SELECT *, period_start::text AS ps, period_end::text AS pe FROM saas_invoices WHERE tenant_id=$1 AND status <> 'draft' ORDER BY issued_at DESC LIMIT 24`, [a.tenantId])).rows;
       return {
-        plan: s ? { code: s.code, name: s.name, maxActiveEmployees: s.max_active_employees ?? null, maxBranches: s.max_branches ?? null, monthlyPrice: s.monthly_price ?? null, currency: s.currency } : null,
+        // A Customize company's own size and price (set at sign-up) win over the shared plan row.
+        plan: s ? { code: s.code, name: s.name, maxActiveEmployees: s.employee_limit_override ?? s.max_active_employees ?? null, maxBranches: s.branch_limit_override ?? s.max_branches ?? null, monthlyPrice: s.monthly_price_override ?? s.monthly_price ?? null, currency: s.currency } : null,
         subscription: s ? { status: s.status, trialEndsAt: iso(s.trial_ends_at), currentPeriodEnd: s.current_period_end_text ?? null, overLimitBehaviour: s.over_limit_behaviour, employeeLimit: s.employee_limit_override ?? s.max_active_employees ?? null } : null,
         usage: { activeEmployees: Number(counts.emp), branches: Number(counts.br) },
         invoices: inv.map((i) => ({ invoiceNumber: i.invoice_number, periodStart: i.ps, periodEnd: i.pe, amount: i.amount, currency: i.currency, status: i.status, issuedAt: iso(i.issued_at)! })),

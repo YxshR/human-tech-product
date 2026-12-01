@@ -1,7 +1,7 @@
 import {
   ASSET_TYPES, EDUCATION_LEVELS, OWN_DOCUMENT_TYPES, DOCUMENT_TYPES,
   type AssetView, type DocumentView, type EducationView, type PreviousEmploymentView,
-} from '@humantech/contracts';
+} from '@convoy/contracts';
 import { uploadDocument } from '@/lib/actions';
 import { can, load, today } from '@/lib/data';
 import { ActionButton, ActionForm, Avatar, Callout, Card, Details, Empty, Fields, NoAccess, Pill, Table, fmtDate, fmtDateTime, humanize } from './ui';

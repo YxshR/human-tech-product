@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { createEmployee, EMPLOYMENT_TYPES, type BranchView, type OrgItemView } from '@humantech/contracts';
+import { createEmployee, EMPLOYMENT_TYPES, type BranchView, type OrgItemView } from '@convoy/contracts';
 import { api, ApiFailure } from '@/lib/api';
 import { load, options, type PageProps } from '@/lib/data';
 import { Card, Empty, Page, humanize } from '@/components/ui';
