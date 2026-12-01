@@ -86,7 +86,7 @@ describe('audit viewer', () => {
 describe('reports', () => {
   it('the catalogue follows permissions', async () => {
     expect((await hr('get', '/reports')).body.data.map((r: { key: string }) => r.key)).toEqual(['headcount', 'employees', 'attendance_summary', 'leave_balances']);
-    expect((await call('get', 'pl-rec', T, '/reports')).body.data.map((r: { key: string }) => r.key)).toEqual(['hiring_funnel', 'candidates']);
+    expect((await call('get', 'pl-rec', T, '/reports')).body.data.map((r: { key: string }) => r.key)).toEqual(['hiring_funnel', 'candidates', 'placements', 'recruiter_activity']);
     expect((await call('get', 'pl-e1', T, '/reports')).status).toBe(403);
     expect((await call('get', 'pl-rec', T, '/reports/headcount')).status).toBe(403);
     expect((await hr('get', '/reports/nonsense')).status).toBe(404);

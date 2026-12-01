@@ -143,7 +143,7 @@ describe('pipeline stages', () => {
     expect((await st('on_hold')).status).toBe(422);
     expect((await st('on_hold', 'Waiting for client')).body.data.stage).toBe('on_hold');
     expect((await st('screening')).body.data.stage).toBe('screening');                                  // hold resumes anywhere
-    expect((await rc('post', `/candidates/${ids.flow}/stage`, { stage: 'joined' })).status).toBe(409);   // only via convert
+    expect((await rc('post', `/candidates/${ids.flow}/stage`, { stage: 'joined' })).status).toBe(409);   // in-house (no client): only via convert
     expect((await rc('post', `/candidates/${ids.flow}/stage`, { stage: 'nonsense' })).status).toBe(422);
     expect((await call('post', 'rc-emp', T, `/candidates/${ids.flow}/stage`, { stage: 'contacted' })).status).toBe(403);
     const hist = (await rc('get', `/candidates/${ids.flow}/history`)).body.data;

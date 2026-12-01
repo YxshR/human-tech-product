@@ -86,7 +86,7 @@ export const VIEW_ENTITIES: Record<string, { columns: string[]; filters: string[
   leave_requests: { columns: ['employee', 'type', 'start', 'end', 'days', 'status'], filters: ['status', 'employeeId'] },
 };
 export const viewConfig = z.object({
-  columns: z.array(z.string().min(1).max(40)).max(30).optional(),
+  columns: z.array(z.string().min(1).max(44)).max(30).optional(),   // 44: "cf:" + a custom-field key of up to 41
   filters: z.record(z.string().min(1).max(40), z.union([z.string().max(200), z.number(), z.boolean()])).optional(),
   sort: z.object({ key: z.string().min(1).max(40), direction: z.enum(['asc', 'desc']) }).strict().optional(),
 }).strict();

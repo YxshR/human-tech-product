@@ -1,4 +1,4 @@
-import type { BankView, DocumentView, EmergencyContactView, PersonalView, ProfessionalView, ProfileChangeView } from '@humantech/contracts';
+import type { BankView, DocumentView, EmergencyContactView, EmployeeView, PersonalView, ProfessionalView, ProfileChangeView } from '@humantech/contracts';
 import { MARITAL } from '@humantech/contracts';
 import { can, load, myself, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Callout, Card, Empty, KV, NoAccess, Page, Pill, Table, Tabs, dash, fmtDate, fmtDateTime, humanize } from '@/components/ui';
@@ -46,8 +46,9 @@ export default async function Me({ searchParams }: PageProps) {
 }
 
 async function Personal({ id, back, docs, canUpload, name }: { id: string; back: string; docs: DocumentView[] | null; canUpload: boolean; name: string }) {
-  const [p, contacts, mine] = await Promise.all([
+  const [p, contacts, mine, e] = await Promise.all([
     load<PersonalView>(`/employees/${id}/personal`), load<EmergencyContactView[]>(`/employees/${id}/emergency-contacts`), load<ProfileChangeView[]>('/profile-changes'),
+    load<EmployeeView>(`/employees/${id}`),
   ]);
   if (p === null) return <NoAccess what="your personal details" />;
   const pending = (mine ?? []).some((c) => c.employeeId === id && c.status === 'pending');
@@ -56,7 +57,7 @@ async function Personal({ id, back, docs, canUpload, name }: { id: string; back:
     <>
       <Card title="About you">
         <KV items={[
-          ['Name', name], ['Date of birth', fmtDate(p.dateOfBirth)], ['Gender', humanize(p.gender) || '—'], ['Marital status', humanize(p.maritalStatus) || '—'], ['Nationality', dash(p.nationality)],
+          ['Name', name], ['Your phone', dash(e?.phone)], ['Personal e-mail', dash(e?.personalEmail)], ['Date of birth', fmtDate(p.dateOfBirth)], ['Gender', humanize(p.gender) || '—'], ['Marital status', humanize(p.maritalStatus) || '—'], ['Nationality', dash(p.nationality)],
           ["Father's name", dash(p.fatherName)], ["Father's phone", dash(p.fatherPhone)], ["Mother's name", dash(p.motherName)], ["Mother's phone", dash(p.motherPhone)],
           ['Current address', addr(p.currentAddress)], ['Permanent address', addr(p.permanentAddress)],
         ]} />
