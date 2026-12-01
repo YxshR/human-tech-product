@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { JD_ACTIVITY, JOB_STATUSES, type CandidateView, type ClientView, type JobView, type RecruiterView } from '@humantech/contracts';
 import { can, load, loadOr404, loadPaged, type PageProps } from '@/lib/data';
 import { ActionForm, Card, Details, Empty, KV, Page, Pill, Table, fmtDate, fmtDateTime, humanize } from '@/components/ui';
-import { CALL_LABEL, CALL_TONE } from '@/components/call-status';
+import { CALL_LABEL, CALL_TONE } from '@/lib/call-labels';
 
 export const metadata = { title: 'Job description' };
 const ACTIVITY_LABEL = { active: 'Active', on_hold: 'On hold', inactive: 'Inactive' } as const;

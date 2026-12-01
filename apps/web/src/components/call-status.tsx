@@ -1,12 +1,7 @@
 'use client';
-import { CALL_STATUSES, type CallStatus } from '@humantech/contracts';
+import type { CallStatus } from '@humantech/contracts';
 import { submit } from '@/lib/actions';
-
-export const CALL_LABEL: Record<CallStatus, string> = {
-  not_called: 'Not called yet', no_answer: 'No answer', busy: 'Busy', switched_off: 'Switched off', call_back: 'Call back later',
-  interested: 'Interested', not_interested: 'Not interested', wrong_number: 'Wrong number',
-};
-export const CALL_TONE: Partial<Record<CallStatus, 'ok' | 'warn' | 'bad'>> = { interested: 'ok', call_back: 'warn', no_answer: 'warn', busy: 'warn', switched_off: 'warn', not_interested: 'bad', wrong_number: 'bad' };
+import { CALL_LABEL, CALL_ORDER, CALL_TONE } from '@/lib/call-labels';
 
 /**
  * The status column of the calling sheet. Choosing how the call went saves at once and logs the call on the
@@ -20,7 +15,7 @@ export function CallStatusSelect({ candidateId, value, back, label }: { candidat
       <select className="call-select" name="s:callStatus" defaultValue={value} data-tone={CALL_TONE[value] ?? ''} aria-label={`How did the call with ${label} go?`}
         onChange={(e) => e.currentTarget.form?.requestSubmit()}>
         {value === 'not_called' && <option value="not_called" disabled>{CALL_LABEL.not_called}</option>}
-        {CALL_STATUSES.filter((s) => s !== 'not_called').map((s) => <option key={s} value={s}>{CALL_LABEL[s]}</option>)}
+        {CALL_ORDER.filter((s) => s !== 'not_called').map((s) => <option key={s} value={s}>{CALL_LABEL[s]}</option>)}
       </select>
       <noscript><button className="btn sm">Save</button></noscript>
     </form>
