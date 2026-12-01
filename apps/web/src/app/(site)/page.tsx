@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { Icon, type IconName } from '@/components/icons';
-import { Faq, PlanCards, Section } from '@/components/site';
+import { Faq, PlanBuilderSection, PlanCards, Section } from '@/components/site';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: { absolute: 'Convoy — HR, attendance, leave and payroll for Indian companies' }, description: 'One place for people records, attendance, leave, payroll and hiring. Built for growing Indian companies.' };
@@ -74,6 +74,8 @@ export default async function Home() {
         <PlanCards />
         <p className="muted" style={{ textAlign: 'center', marginTop: 18 }}>Prices in INR, billed monthly. <Link href="/pricing">Compare plans in detail →</Link></p>
       </Section>
+
+      <PlanBuilderSection />
 
       <Section id="faq" title="Questions, answered"><Faq /></Section>
 

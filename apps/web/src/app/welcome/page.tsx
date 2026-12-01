@@ -4,6 +4,8 @@ import { api, ApiFailure } from '@/lib/api';
 import { PLANS, planByCode } from '@/lib/plans';
 import { tenantCookie } from '@/lib/session';
 import { Icon } from '@/components/icons';
+import { PlanPick } from '@/components/plan-pick';
+import { clampSize } from '@/lib/custom-plan';
 import { SubmitButton } from '@/components/submit-button';
 import type { PageProps } from '@/lib/data';
 
@@ -14,10 +16,12 @@ async function createCompany(fd: FormData): Promise<void> {
   'use server';
   const planCode = String(fd.get('planCode') ?? 'free');
   const companyName = String(fd.get('companyName') ?? '').trim();
-  const back = (error: string): never => redirect(`/welcome?plan=${encodeURIComponent(planCode)}&error=${encodeURIComponent(error)}`);
+  // Only Customize is sized. The API works the price out itself from these two numbers.
+  const size = planCode === 'customize' ? { employees: clampSize('employees', fd.get('employees')), branches: clampSize('branches', fd.get('branches')) } : {};
+  const back = (error: string): never => redirect(`/welcome?plan=${encodeURIComponent(planCode)}${'employees' in size ? `&employees=${size.employees}&branches=${size.branches}` : ''}&error=${encodeURIComponent(error)}`);
   let tenantId: string;
   try {
-    tenantId = (await api<{ data: { tenantId: string } }>('/me/company', { method: 'POST', body: { planCode, companyName }, tenant: false })).data.tenantId;
+    tenantId = (await api<{ data: { tenantId: string } }>('/me/company', { method: 'POST', body: { planCode, companyName, ...size }, tenant: false })).data.tenantId;
   } catch (e) {
     if (e instanceof ApiFailure) {
       if (e.status === 409) redirect('/dashboard');
@@ -48,19 +52,9 @@ export default async function Welcome({ searchParams }: PageProps) {
           <label style={{ maxWidth: 460 }}><span>Company name<span className="req" aria-hidden="true">*</span></span><input name="companyName" required minLength={2} maxLength={200} autoComplete="organization" placeholder="e.g. Acme Traders Pvt Ltd" autoFocus /><span className="hint">The name your employees will see. You can change it later.</span></label>
           <fieldset className="field">
             <legend>Plan<span className="req" aria-hidden="true">*</span></legend>
-            <div className="plan-pick">
-              {PLANS.map((p) => (
-                <label key={p.code}>
-                  <input type="radio" name="planCode" value={p.code} defaultChecked={p.code === chosen.code} required aria-label={p.name} />
-                  <h3>{p.name}</h3>
-                  <div className="plan-price">{p.price ? <><strong>{p.price}</strong><span> {p.per}</span></> : <strong>Tailored quote</strong>}</div>
-                  <span className="muted">{p.people} · {p.branches.toLowerCase()}</span>
-                  <ul>{p.features.slice(0, 4).map((f) => <li key={f}><Icon name="check" size={14} />{f}</li>)}</ul>
-                </label>
-              ))}
-            </div>
+            <PlanPick chosen={chosen.code} employees={sp.employees ? clampSize('employees', sp.employees) : undefined} branches={sp.branches ? clampSize('branches', sp.branches) : undefined} />
           </fieldset>
-          <div className="callout plain" style={{ margin: 0 }}><Icon name="info" size={18} /><div><p style={{ margin: 0 }}><strong style={{ display: 'inline' }}>No card needed.</strong> Free is free for good. Pro and Customize start with a 14-day trial, and we contact you about billing before it ends. You can change plan later without losing data.</p></div></div>
+          <div className="callout plain" style={{ margin: 0 }}><Icon name="info" size={18} /><div><p style={{ margin: 0 }}><strong style={{ display: 'inline' }}>No card needed.</strong> Free is free for good. Pro and Customize start with a 14-day trial, and we contact you about billing before it ends. You can change plan or size later without losing data.</p></div></div>
           <div className="form-actions"><SubmitButton tone="primary">Create my company</SubmitButton></div>
         </form>
         <form action="/auth/logout" method="post" className="auth-foot"><span>Not {me.data.email}? <button className="btn ghost sm">Sign out</button></span></form>

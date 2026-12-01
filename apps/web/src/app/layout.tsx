@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import '@fontsource-variable/inter/index.css';   // self-hosted: the Content-Security-Policy allows no outside font host
 import './globals.css';
 
 export const metadata: Metadata = { title: { default: 'Convoy HRMS', template: '%s · Convoy' }, robots: { index: false, follow: false } };

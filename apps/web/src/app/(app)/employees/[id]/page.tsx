@@ -220,11 +220,11 @@ async function Documents({ id, back }: { id: string; back: string }) {
       <Card wide>
         <Table rows={docs} cols={[
           { h: 'Document', c: (d) => <><strong>{d.title ?? humanize(d.documentType)}</strong><div className="muted">{d.filename}</div></> }, { h: 'Type', c: (d) => DOC_LABEL[d.documentType] ?? humanize(d.documentType) },
-          { h: 'Status', c: (d) => <Pill>{d.status === 'clean' ? 'uploaded' : d.status}</Pill> }, { h: 'Expires', c: (d) => fmtDate(d.expiresOn) }, { h: 'Added', c: (d) => fmtDateTime(d.createdAt) },
+          { h: 'Status', c: (d) => (d.verifiedAt ? <Pill tone="ok">Verified</Pill> : <Pill>{d.status === 'clean' ? 'Uploaded' : humanize(d.status)}</Pill>) }, { h: 'Expires', c: (d) => fmtDate(d.expiresOn) }, { h: 'Added', c: (d) => fmtDateTime(d.createdAt) },
           { h: '', c: (d) => (
             <>
               <a className="btn" href={`/dl/doc/${d.id}`}>Download</a>
-              {verify && d.status !== 'verified' && <ActionButton path={`/documents/${d.id}/verify`} back={back} ok="Document verified" button="Verify" />}
+              {verify && !d.verifiedAt && d.status === 'clean' && <ActionButton path={`/documents/${d.id}/verify`} back={back} ok="Document verified" button="Verify" />}
               {del && <ActionButton method="DELETE" path={`/documents/${d.id}`} back={back} ok="Document deleted" button="Delete" tone="danger" confirm={`Delete “${d.title ?? d.filename}”? This cannot be undone.`} />}
             </>
           ) },
