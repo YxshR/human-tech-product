@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', '**/.next/**', 'docs/reference/**', '**/next-env.d.ts'] },
+  { ignores: ['**/dist/**', '**/node_modules/**', '**/.next/**', 'docs/reference/**', '**/next-env.d.ts', '_to_delete/**'] },
   { files: ['tools/**/*.mjs', '**/next.config.mjs'], languageOptions: { globals: { process: 'readonly', setInterval: 'readonly', clearTimeout: 'readonly', console: 'readonly', fetch: 'readonly', URL: 'readonly', URLSearchParams: 'readonly', setTimeout: 'readonly' } } },
   js.configs.recommended,
   ...tseslint.configs.recommended,

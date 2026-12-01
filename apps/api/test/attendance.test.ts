@@ -9,6 +9,13 @@ const call = async (m: 'get' | 'post' | 'patch', sub: string, t: Tenant, path: s
 // IST = UTC+5:30. 2026-10-14 is a Wednesday, 2026-10-18 a Sunday.
 const WED = '2026-10-14';
 
+// Corrections must fall inside the 7-day window and finalising needs a past day, so the tests below anchor on the real
+// date (India time, the tenants' default): the most recent Monday 3 to 7 days ago. There is always exactly one.
+const addDays = (d: string, n: number): string => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const TODAY = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+const MON = [3, 4, 5, 6, 7].map((n) => addDays(TODAY, -n)).find((d) => new Date(`${d}T00:00:00Z`).getUTCDay() === 1)!;
+const SUN = addDays(MON, -1); const TUE = addDays(MON, 1); const WED2 = addDays(MON, 2);
+
 beforeAll(async () => {
   w = await createWorld();
   A = await w.tenant('at-a', 'ata-root');
@@ -146,12 +153,12 @@ describe('employee self check-in', () => {
 describe('corrections', () => {
   let corrId: string;
   it('employee requests a correction within the window; duplicates and stale dates refused', async () => {
-    const r = await call('post', 'ata-emp', A, '/attendance/corrections', { workDate: '2026-10-19', requested: { status: 'present', checkInAt: '2026-10-19T03:30:00Z', checkOutAt: '2026-10-19T12:30:00Z' }, reason: 'device was down' });
+    const r = await call('post', 'ata-emp', A, '/attendance/corrections', { workDate: MON, requested: { status: 'present', checkInAt: `${MON}T03:30:00Z`, checkOutAt: `${MON}T12:30:00Z` }, reason: 'device was down' });
     expect(r.status).toBe(201);
-    expect(r.body.data).toMatchObject({ status: 'pending', employeeId: empId, workDate: '2026-10-19', previous: { status: 'not_marked' } });
+    expect(r.body.data).toMatchObject({ status: 'pending', employeeId: empId, workDate: MON, previous: { status: 'not_marked' } });
     corrId = r.body.data.id;
-    expect((await call('post', 'ata-emp', A, '/attendance/corrections', { workDate: '2026-10-19', requested: { status: 'absent' }, reason: 'again' })).status).toBe(409);
-    expect((await call('post', 'ata-emp', A, '/attendance/corrections', { workDate: '2026-08-01', requested: { status: 'present' }, reason: 'too old' })).status).toBe(422);
+    expect((await call('post', 'ata-emp', A, '/attendance/corrections', { workDate: MON, requested: { status: 'absent' }, reason: 'again' })).status).toBe(409);
+    expect((await call('post', 'ata-emp', A, '/attendance/corrections', { workDate: addDays(TODAY, -60), requested: { status: 'present' }, reason: 'too old' })).status).toBe(422);
     expect((await call('post', 'ata-emp', A, '/attendance/corrections', { workDate: '2031-01-01', requested: { status: 'present' }, reason: 'future' })).status).toBe(422);
   });
   it('employee cannot approve; other employees cannot see it; manager can', async () => {
@@ -163,19 +170,19 @@ describe('corrections', () => {
   it('manager approves: the day is updated and versioned; cannot be reviewed twice', async () => {
     const r = await call('post', 'ata-mgr', A, `/attendance/corrections/${corrId}/approve`, { comment: 'ok' });
     expect(r.body.data).toMatchObject({ status: 'approved', reviewComment: 'ok' });
-    const d = (await call('get', 'ata-emp', A, '/attendance/days?from=2026-10-19&to=2026-10-19')).body.data[0];
+    const d = (await call('get', 'ata-emp', A, `/attendance/days?from=${MON}&to=${MON}`)).body.data[0];
     expect(d).toMatchObject({ status: 'present', workedMinutes: 540, correctionVersion: 1, source: 'manual' });
     expect((await call('post', 'ata-mgr', A, `/attendance/corrections/${corrId}/approve`, {})).status).toBe(409);
   });
   it('rejection needs a reason; requester can cancel their own pending request', async () => {
-    const r = await call('post', 'ata-emp', A, '/attendance/corrections', { workDate: '2026-10-20', requested: { status: 'work_from_home' }, reason: 'wfh day' });
+    const r = await call('post', 'ata-emp', A, '/attendance/corrections', { workDate: TUE, requested: { status: 'work_from_home' }, reason: 'wfh day' });
     expect((await call('post', 'ata-mgr', A, `/attendance/corrections/${r.body.data.id}/reject`, {})).status).toBe(422);
     expect((await call('post', 'ata-emp2', A, `/attendance/corrections/${r.body.data.id}/cancel`, {})).status).toBe(404);
     const cx = await call('post', 'ata-emp', A, `/attendance/corrections/${r.body.data.id}/cancel`, {});
     expect(cx.body.data.status).toBe('cancelled');
   });
   it('maker-checker: a reviewer cannot approve their own correction', async () => {
-    const r = await call('post', 'ata-dual', A, '/attendance/corrections', { workDate: '2026-10-20', requested: { status: 'present' }, reason: 'forgot punch' });
+    const r = await call('post', 'ata-dual', A, '/attendance/corrections', { workDate: TUE, requested: { status: 'present' }, reason: 'forgot punch' });
     expect(r.status).toBe(201);
     const d = await call('post', 'ata-dual', A, `/attendance/corrections/${r.body.data.id}/approve`, {});
     expect(d.status).toBe(403);
@@ -183,8 +190,8 @@ describe('corrections', () => {
     expect((await call('post', 'ata-hr', A, `/attendance/corrections/${r.body.data.id}/approve`, {})).status).toBe(200);
   });
   it('managers can request on behalf of in-scope employees only', async () => {
-    expect((await call('post', 'ata-hr', A, '/attendance/corrections', { employeeId: emp2Id, workDate: '2026-10-21', requested: { status: 'present' }, reason: 'on behalf' })).status).toBe(201);
-    expect((await call('post', 'ata-mgr', A, '/attendance/corrections', { employeeId: otherId, workDate: '2026-10-21', requested: { status: 'present' }, reason: 'on behalf' })).status).toBe(404);
+    expect((await call('post', 'ata-hr', A, '/attendance/corrections', { employeeId: emp2Id, workDate: WED2, requested: { status: 'present' }, reason: 'on behalf' })).status).toBe(201);
+    expect((await call('post', 'ata-mgr', A, '/attendance/corrections', { employeeId: otherId, workDate: WED2, requested: { status: 'present' }, reason: 'on behalf' })).status).toBe(404);
   });
 });
 
@@ -194,23 +201,23 @@ describe('daily close', () => {
     await w.member(C, 'atc-root-boot', 'atc-hr', ['hr_admin']);
     const e1 = await w.employee(C, 'atc-root-boot', null, { name: 'E1', joined: '2020-01-01' });
     const e2 = await w.employee(C, 'atc-root-boot', null, { name: 'E2', joined: '2020-01-01' });
-    await w.employee(C, 'atc-root-boot', null, { name: 'E3', joined: '2026-11-01' });     // not yet joined
+    await w.employee(C, 'atc-root-boot', null, { name: 'E3', joined: addDays(TODAY, 30) });     // not yet joined
     const p = (await call('post', 'atc-hr', C, '/attendance/policies', { name: 'Pol', effectiveFrom: '2020-01-01', missingPunchPolicy: 'flag' })).body.data.id;
     await call('post', 'atc-hr', C, `/attendance/policies/${p}/activate`);
-    await call('post', 'atc-hr', C, '/holidays', { holidayDate: '2026-10-20', name: 'Local holiday' });
-    // e2 has an open punch on Monday the 19th
-    await call('post', 'atc-hr', C, '/attendance/events/import', { events: [{ employeeId: e2, type: 'check_in', occurredAt: '2026-10-19T03:30:00Z', idempotencyKey: 'close-key-0001' }] });
+    await call('post', 'atc-hr', C, '/holidays', { holidayDate: TUE, name: 'Local holiday' });
+    // e2 has an open punch on Monday MON
+    await call('post', 'atc-hr', C, '/attendance/events/import', { events: [{ employeeId: e2, type: 'check_in', occurredAt: `${MON}T03:30:00Z`, idempotencyKey: 'close-key-0001' }] });
     const run = (date: string) => call('post', 'atc-hr', C, '/attendance/finalize', { date });
-    expect((await run('2026-10-22')).status).toBe(422);                                   // not a past day
-    expect((await run('2026-10-18')).body.data).toMatchObject({ created: 2, closed: 0 }); // Sunday
-    expect((await run('2026-10-18')).body.data).toMatchObject({ created: 0, closed: 0 }); // idempotent
-    expect((await run('2026-10-19')).body.data).toMatchObject({ created: 1, closed: 1 }); // Monday: e1 absent, e2 closed
-    expect((await run('2026-10-20')).body.data).toMatchObject({ created: 2 });            // holiday
+    expect((await run(TODAY)).status).toBe(422);                                   // not a past day
+    expect((await run(SUN)).body.data).toMatchObject({ created: 2, closed: 0 }); // Sunday
+    expect((await run(SUN)).body.data).toMatchObject({ created: 0, closed: 0 }); // idempotent
+    expect((await run(MON)).body.data).toMatchObject({ created: 1, closed: 1 }); // Monday: e1 absent, e2 closed
+    expect((await run(TUE)).body.data).toMatchObject({ created: 2 });            // holiday
     const rows = (await w.admin.query(`SELECT employee_id, to_char(work_date,'YYYY-MM-DD') d, attendance_status s, approval_status a FROM attendance_days WHERE tenant_id=$1 ORDER BY d, employee_id`, [C.id])).rows;
-    expect(rows.filter((r) => r.d === '2026-10-18').map((r) => r.s)).toEqual(['weekly_off', 'weekly_off']);
-    expect(rows.find((r) => r.d === '2026-10-19' && r.employee_id === e1)).toMatchObject({ s: 'absent' });
-    expect(rows.find((r) => r.d === '2026-10-19' && r.employee_id === e2)).toMatchObject({ s: 'present', a: 'pending' });   // flagged for review
-    expect(rows.filter((r) => r.d === '2026-10-20').map((r) => r.s)).toEqual(['holiday', 'holiday']);
+    expect(rows.filter((r) => r.d === SUN).map((r) => r.s)).toEqual(['weekly_off', 'weekly_off']);
+    expect(rows.find((r) => r.d === MON && r.employee_id === e1)).toMatchObject({ s: 'absent' });
+    expect(rows.find((r) => r.d === MON && r.employee_id === e2)).toMatchObject({ s: 'present', a: 'pending' });   // flagged for review
+    expect(rows.filter((r) => r.d === TUE).map((r) => r.s)).toEqual(['holiday', 'holiday']);
   });
 });
 
@@ -230,7 +237,7 @@ describe('payroll cut-off lock', () => {
       const pg = (await client.query(`INSERT INTO pay_groups (tenant_id, code, name) VALUES ($1,'PG','PG') RETURNING id`, [C.id])).rows[0].id;
       await client.query('UPDATE employees SET pay_group_id=$3 WHERE tenant_id=$1 AND id=$2', [C.id, e, pg]);
       period = (await client.query(`INSERT INTO payroll_periods (tenant_id, pay_group_id, period_code, period_start, period_end) VALUES ($1,$2,'2026-09','2026-09-01','2026-09-30') RETURNING id`, [C.id, pg])).rows[0].id;
-      live = (await client.query(`INSERT INTO payroll_periods (tenant_id, pay_group_id, period_code, period_start, period_end) VALUES ($1,$2,'2026-10','2026-10-01','2026-10-31') RETURNING id`, [C.id, pg])).rows[0].id;
+      live = (await client.query(`INSERT INTO payroll_periods (tenant_id, pay_group_id, period_code, period_start, period_end) VALUES ($1,$2,$3,$4,$5) RETURNING id`, [C.id, pg, TODAY.slice(0, 7), `${TODAY.slice(0, 7)}-01`, addDays(`${addDays(`${TODAY.slice(0, 7)}-01`, 32).slice(0, 7)}-01`, -1)])).rows[0].id;   // the current month: not ended yet
       await client.query('COMMIT');
     } catch (err) { await client.query('ROLLBACK'); throw err; } finally { client.release(); }
 
@@ -250,7 +257,7 @@ describe('payroll cut-off lock', () => {
     const frozen = await call('post', 'atl-hr', C, '/attendance/days/mark', { employeeId: e, workDate: '2026-09-10', status: 'absent', reason: 'late change' });
     expect(frozen.status).toBe(409);
     expect(frozen.body.error.code).toBe('period_locked');
-    expect((await call('post', 'atl-hr', C, '/attendance/days/mark', { employeeId: e, workDate: '2026-10-05', status: 'present', reason: 'open period ok' })).status).toBe(200);
+    expect((await call('post', 'atl-hr', C, '/attendance/days/mark', { employeeId: e, workDate: addDays(TODAY, -1), status: 'present', reason: 'open period ok' })).status).toBe(200);
   });
 });
 
