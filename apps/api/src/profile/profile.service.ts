@@ -2,8 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   BankView, EmergencyContactView, IDENTIFIER_PATTERNS, IdentifierType, IdentifierView, PersonalView, ProfileChangeView, createBank, createEmergencyContact, identifierType, normaliseIdentifier,
   requestProfileChange, reviewBank, reviewProfileChange, setIdentifier, updatePersonal,
-} from '@humantech/contracts';
-import { authorizeOnEmployee } from '@humantech/authz';
+} from '@convoy/contracts';
+import { authorizeOnEmployee } from '@convoy/authz';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';

@@ -1,5 +1,5 @@
 import { SetMetadata } from '@nestjs/common';
-import { PermissionKey } from '@humantech/authz';
+import { PermissionKey } from '@convoy/authz';
 
 export const PERMISSION_KEY = 'ht:permission';
 export const PUBLIC_KEY = 'ht:public';

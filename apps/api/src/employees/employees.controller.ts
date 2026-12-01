@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { createEmployee, employeeListQuery, linkLogin, updateEmployee } from '@humantech/contracts';
+import { createEmployee, employeeListQuery, linkLogin, updateEmployee } from '@convoy/contracts';
 import { RequirePermission } from '../auth/decorators';
 import { ApiError } from '../common/errors';
 import { parse } from '../common/zod';

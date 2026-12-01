@@ -1,4 +1,4 @@
-import { PermanentJobError } from '@humantech/jobs';
+import { PermanentJobError } from '@convoy/jobs';
 import { z } from 'zod';
 import { Mailer, escapeHtml } from '../mailer';
 import type { Register } from './types';
@@ -38,9 +38,9 @@ export const registerInvitation: Register = (runner, deps) => runner.register('i
     try {
       ({ messageId } = await send(deps.mailer, {
         to: p.data.email,
-        subject: `Join ${state.tenantName} on humanTech`,
-        text: `${by} to join ${state.tenantName} on humanTech.\n\nAccept the invitation: ${link}\n\nThis link works once and expires on ${until}. If you were not expecting this, ignore this e-mail.`,
-        html: `<p>${escapeHtml(by)} to join <strong>${escapeHtml(state.tenantName)}</strong> on humanTech.</p><p><a href="${escapeHtml(link)}">Accept the invitation</a></p><p style="color:#666">This link works once and expires on ${escapeHtml(until)}. If you were not expecting this, ignore this e-mail.</p>`,
+        subject: `Join ${state.tenantName} on Convoy`,
+        text: `${by} to join ${state.tenantName} on Convoy.\n\nAccept the invitation: ${link}\n\nThis link works once and expires on ${until}. If you were not expecting this, ignore this e-mail.`,
+        html: `<p>${escapeHtml(by)} to join <strong>${escapeHtml(state.tenantName)}</strong> on Convoy.</p><p><a href="${escapeHtml(link)}">Accept the invitation</a></p><p style="color:#666">This link works once and expires on ${escapeHtml(until)}. If you were not expecting this, ignore this e-mail.</p>`,
       }));
     } catch (e) {
       await ctx.tx((c) => c.query(`UPDATE notification_deliveries SET attempts=attempts+1, last_error_code='smtp_error' WHERE tenant_id=$1 AND idempotency_key=$2`, [job.tenantId, key]));

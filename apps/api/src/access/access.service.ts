@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { PERMISSION_KEYS, isPermissionKey, requireMfaForCritical } from '@humantech/authz';
-import { AccessUserView, InvitationView, LoginCodeIssued, RoleView, acceptInvitation, issueLoginCode, issuePasswordReset, createRole, inviteUser, setBranchScope, setUserRoles, updateRole } from '@humantech/contracts';
-import { PostgresJobProducer } from '@humantech/jobs';
+import { PERMISSION_KEYS, isPermissionKey, requireMfaForCritical } from '@convoy/authz';
+import { AccessUserView, InvitationView, LoginCodeIssued, RoleView, acceptInvitation, issueLoginCode, issuePasswordReset, createRole, inviteUser, setBranchScope, setUserRoles, updateRole } from '@convoy/contracts';
+import { PostgresJobProducer } from '@convoy/jobs';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';

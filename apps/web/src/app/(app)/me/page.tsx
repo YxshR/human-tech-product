@@ -1,5 +1,5 @@
-import type { BankView, DocumentView, EmergencyContactView, EmployeeView, PersonalView, ProfessionalView, ProfileChangeView } from '@humantech/contracts';
-import { MARITAL } from '@humantech/contracts';
+import type { BankView, DocumentView, EmergencyContactView, EmployeeView, PersonalView, ProfessionalView, ProfileChangeView } from '@convoy/contracts';
+import { MARITAL } from '@convoy/contracts';
 import { can, load, myself, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Callout, Card, Details, Empty, KV, NoAccess, Page, Pill, Table, Tabs, dash, fmtDate, fmtDateTime, humanize } from '@/components/ui';
 import { AssetsCard, DocumentUpload, EducationCard, EmploymentCard, OwnDocumentsCard, ProfilePhoto } from '@/components/profile-sections';

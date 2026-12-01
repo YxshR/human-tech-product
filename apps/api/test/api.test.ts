@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
-import { createPool, seedPermissions, seedSystemRoles, withContext } from '@humantech/database';
+import { createPool, seedPermissions, seedSystemRoles, withContext } from '@convoy/database';
 import { Harness, startHarness } from './harness';
 
 let h: Harness;

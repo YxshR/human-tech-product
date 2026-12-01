@@ -13,6 +13,6 @@ export const PLANS: Plan[] = [
   { code: 'pro', name: 'Pro', tagline: 'Payroll, hiring and controls for larger, multi-branch companies.', price: '₹12,999', per: 'per month', people: 'Up to 250 employees', branches: 'Up to 15 branches', highlight: true, cta: 'Start with Pro',
     features: ['Everything in Free', 'Payroll with maker-checker approval and payslips', 'Statutory rules set up and approved with our team', 'Recruitment pipeline and client tracking', 'Bulk imports, custom fields, audit log', 'Priority support'] },
   { code: 'customize', name: 'Customize', tagline: 'Your size, your rules: tailored set-up and a plan built around you.', price: null, per: 'tailored quote', people: 'Any number of employees', branches: 'Any number of branches', cta: 'Start with Customize',
-    features: ['Everything in Pro', 'Custom workflows and integrations', 'Single sign-on with your identity provider', 'Dedicated onboarding and data migration', 'Agreed service levels', 'A named contact at humanTech'] },
+    features: ['Everything in Pro', 'Custom workflows and integrations', 'Single sign-on with your identity provider', 'Dedicated onboarding and data migration', 'Agreed service levels', 'A named contact at Convoy'] },
 ];
 export const planByCode = (c: string | undefined): Plan | undefined => PLANS.find((p) => p.code === c);

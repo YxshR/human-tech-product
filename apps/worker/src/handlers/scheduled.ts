@@ -1,4 +1,4 @@
-import { PermanentJobError } from '@humantech/jobs';
+import { PermanentJobError } from '@convoy/jobs';
 import { z } from 'zod';
 import type { Register } from './types';
 

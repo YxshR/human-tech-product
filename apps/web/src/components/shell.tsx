@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { LogoMark } from './logo';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './icons';
@@ -77,9 +78,9 @@ export function AppShell({ groups, actions, unread, email, companies, tenantId, 
       <a className="skip" href="#main">Skip to content</a>
       <aside className="side" aria-label="Sidebar">
         <div className="side-head">
-          <Link href="/dashboard" aria-label="humanTech home" title={collapsed ? 'Home' : undefined}>
-            <span className="logo" aria-hidden="true">h</span>
-            <span className="brand">human<span>Tech</span>{company && <small className="side-co">{company}</small>}</span>
+          <Link href="/dashboard" aria-label="Convoy home" title={collapsed ? 'Home' : undefined}>
+            <span className="logo" aria-hidden="true"><LogoMark size={20} /></span>
+            <span className="brand">Con<span>voy</span>{company && <small className="side-co">{company}</small>}</span>
           </Link>
         </div>
         <nav className="side-nav" aria-label="Main">
@@ -104,7 +105,7 @@ export function AppShell({ groups, actions, unread, email, companies, tenantId, 
         <header className="top">
           <button type="button" className="iconbtn menu-btn" onClick={() => setOpen(true)} aria-label="Open menu"><Icon name="menu" /></button>
           <nav className="crumb" aria-label="You are here">
-            {here ? <><span className="co">{here.g}</span><span className="sep">/</span>{path === here.i.href ? <span aria-current="page">{here.i.label}</span> : <><Link href={here.i.href}>{here.i.label}</Link><span className="sep">/</span><span aria-current="page">Details</span></>}</> : <span>{company || 'humanTech'}</span>}
+            {here ? <><span className="co">{here.g}</span><span className="sep">/</span>{path === here.i.href ? <span aria-current="page">{here.i.label}</span> : <><Link href={here.i.href}>{here.i.label}</Link><span className="sep">/</span><span aria-current="page">Details</span></>}</> : <span>{company || 'Convoy'}</span>}
           </nav>
           <div className="spacer" />
           <button type="button" className="searchbtn" onClick={() => setPalette(true)} aria-label="Search or jump to a page">
@@ -117,7 +118,7 @@ export function AppShell({ groups, actions, unread, email, companies, tenantId, 
           <details className="menu" ref={menu}>
             <summary className="userbtn" aria-label="Account menu" title="Your account"><span className="avatar sm">{initials(email)}</span><span className="label muted" style={{ maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis' }}>{email.split('@')[0]}</span><Icon name="chevronDown" size={14} /></summary>
             <div className="menu-panel">
-              <div className="who"><span className="avatar">{initials(email)}</span><div><strong>{email}</strong><span className="muted">Signed in to {company || 'humanTech'}</span></div></div>
+              <div className="who"><span className="avatar">{initials(email)}</span><div><strong>{email}</strong><span className="muted">Signed in to {company || 'Convoy'}</span></div></div>
               {companies.length > 1 && (
                 <form action={switchCompany}>
                   <label>Work in another company<select name="company" defaultValue={tenantId}>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>

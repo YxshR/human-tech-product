@@ -1,8 +1,8 @@
 import Link from 'next/link';
-import type { AttendanceDayView, LeaveBalanceView, LeaveRequestView, LeaveTypeView, ProfileChangeView } from '@humantech/contracts';
+import type { AttendanceDayView, LeaveBalanceView, LeaveRequestView, LeaveTypeView, ProfileChangeView } from '@convoy/contracts';
 import { api } from '@/lib/api';
 import { can, load, loadPaged, myPermissions, myself, today, type PageProps } from '@/lib/data';
-import { PERIODS, type Period } from '@humantech/contracts';
+import { PERIODS, type Period } from '@convoy/contracts';
 import { RecruiterPerformance } from './recruiter';
 import { ActionButton, Card, Empty, Flash, StatGrid, Table, fmtDateTime } from '@/components/ui';
 import { Icon } from '@/components/icons';
@@ -52,7 +52,7 @@ export default async function Dashboard({ searchParams }: PageProps) {
     { done: (billing?.usage.activeEmployees ?? 0) > 0, href: '/employees/new', title: 'Add your people', hint: 'One at a time, or import a CSV file' },
     ...(leaveTypes ? [{ done: leaveTypes.length > 0, href: '/leave/admin', title: 'Define leave types', hint: 'Casual, sick, earned… and how many days each' }] : []),
     ...(users ? [{ done: users.length > 1, href: '/access?tab=invitations', title: 'Invite your team', hint: 'Give HR, managers and employees their own sign-in' }] : []),
-    ...(payroll ? [{ done: payroll.activated, href: '/payroll', title: 'Switch on payroll', hint: payroll.activationRequestedAt && !payroll.activated ? 'Requested: waiting for the humanTech team' : 'Request activation when you are ready to pay salaries' }] : []),
+    ...(payroll ? [{ done: payroll.activated, href: '/payroll', title: 'Switch on payroll', hint: payroll.activationRequestedAt && !payroll.activated ? 'Requested: waiting for the Convoy team' : 'Request activation when you are ready to pay salaries' }] : []),
   ] : [];
   const setupLeft = setup.filter((s) => !s.done).length;
 

@@ -1,4 +1,4 @@
-/* humanTech design system — tokens, shell, components. Light by default, dark by system preference or manual toggle. */
+/* Convoy design system — tokens, shell, components. Light by default, dark by system preference or manual toggle. */
 :root {
   --bg: #f6f7fb; --bg-2: #eceef6; --surface: #ffffff; --surface-2: #f9fafd; --text: #0d1222; --text-2: #394057; --muted: #636c85; --line: #e4e7f0; --line-2: #d0d5e4;
   --brand: #4a43e0; --brand-2: #7a3ff0; --brand-hover: #3d36c9; --brand-soft: #eeefff; --brand-text: #ffffff; --ring: rgba(74, 67, 224, .3);

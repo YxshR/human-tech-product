@@ -1,5 +1,5 @@
 {
-  "name": "@humantech/jobs",
+  "name": "@convoy/jobs",
   "version": "0.1.0",
   "private": true,
   "main": "dist/index.js",
@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@humantech/database": "workspace:*",
+    "@convoy/database": "workspace:*",
     "pg": "^8.13.1"
   },
   "devDependencies": {

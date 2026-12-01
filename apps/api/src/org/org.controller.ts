@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { ORG_RESOURCES, OrgResource, holidayQuery } from '@humantech/contracts';
+import { ORG_RESOURCES, OrgResource, holidayQuery } from '@convoy/contracts';
 import { RequirePermission } from '../auth/decorators';
 import { notFound } from '../common/errors';
 import { uuidParam } from '../common/params';

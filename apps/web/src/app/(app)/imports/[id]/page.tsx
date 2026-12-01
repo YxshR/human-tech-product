@@ -1,4 +1,4 @@
-import type { ImportView } from '@humantech/contracts';
+import type { ImportView } from '@convoy/contracts';
 import { can, loadOr404, type PageProps } from '@/lib/data';
 import { ActionButton, Card, KV, Page, Pill, Table, fmtDateTime, humanize } from '@/components/ui';
 import { importTone } from '@/lib/tones';

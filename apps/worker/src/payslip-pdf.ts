@@ -33,7 +33,7 @@ export function printable(font: PDFFont, text: string): string {
 export async function renderPayslipPdf(d: PayslipData): Promise<Buffer> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Payslip ${d.periodLabel} - ${d.employeeNumber}`);
-  pdf.setProducer('humanTech'); pdf.setCreator('humanTech');
+  pdf.setProducer('Convoy'); pdf.setCreator('Convoy');
   pdf.setCreationDate(new Date(`${d.issuedOn}T00:00:00Z`)); pdf.setModificationDate(new Date(`${d.issuedOn}T00:00:00Z`));
   const page = pdf.addPage([595.28, 841.89]);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);

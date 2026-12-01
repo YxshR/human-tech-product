@@ -1,4 +1,4 @@
-import { CUSTOM_ENTITIES, CUSTOM_VALUE_TYPES, VIEW_ENTITIES, type CustomFieldView, type ViewView } from '@humantech/contracts';
+import { CUSTOM_ENTITIES, CUSTOM_VALUE_TYPES, VIEW_ENTITIES, type CustomFieldView, type ViewView } from '@convoy/contracts';
 import { can, load, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Card, Empty, Page, Pill, Table, Tabs, humanize, NoAccess } from '@/components/ui';
 
@@ -8,7 +8,7 @@ export default async function Settings({ searchParams }: PageProps) {
   const sp = await searchParams;
   const tab = sp.tab === 'views' ? 'views' : 'fields';
   return (
-    <Page title="Settings" sub={tab === 'fields' ? 'Custom fields let you record extra information that humanTech does not have built in, such as blood group or T-shirt size.' : 'A saved view remembers which columns you like to see in a list or export.'} sp={sp}>
+    <Page title="Settings" sub={tab === 'fields' ? 'Custom fields let you record extra information that Convoy does not have built in, such as blood group or T-shirt size.' : 'A saved view remembers which columns you like to see in a list or export.'} sp={sp}>
       <Tabs base="/settings" current={tab} items={[['fields', 'Custom fields'], ['views', 'Saved views']]} />
       {tab === 'fields' ? <Fields /> : <Views />}
     </Page>

@@ -1,4 +1,4 @@
-# humanTech HRMS & Payroll
+# Convoy HRMS & Payroll
 
 India-first, multi-tenant HRMS and payroll SaaS. Modular monolith, PostgreSQL 16, pnpm monorepo.
 
@@ -50,7 +50,7 @@ pnpm dev
 
 Developer accounts (password `Demo@12345`, set `DEV_LOGIN_PASSWORD` to change it, `DEV_LOGIN=off` to disable): `owner@`, `hr@`, `finance@`, `approver@`, `recruiter@`, `manager@`, `employee@` + `demo.test`. On `/login` (development only) you get an e-mail + password form and one-click role buttons. The developer login is switched off (404) whenever `NODE_ENV=production`, and the demo-data script refuses to run there. (`tools/dev/dev-idp.mjs` is an older stand-alone login server; no longer needed.) Flags: `pnpm dev -- --rebuild`, `--no-demo`.
 
-Manual route, with your own identity provider: `cp .env.example .env`, fill it in, then `pnpm --filter @humantech/database bootstrap`, `pnpm db:migrate && pnpm db:seed`, and start `@humantech/api`, `@humantech/worker` and `@humantech/web`. Sign-in needs an OIDC provider (Auth0, Keycloak, Entra, Cognito, Google…): create a public client with redirect URI `APP_URL/auth/callback` and set `OIDC_*`.
+Manual route, with your own identity provider: `cp .env.example .env`, fill it in, then `pnpm --filter @convoy/database bootstrap`, `pnpm db:migrate && pnpm db:seed`, and start `@convoy/api`, `@convoy/worker` and `@convoy/web`. Sign-in needs an OIDC provider (Auth0, Keycloak, Entra, Cognito, Google…): create a public client with redirect URI `APP_URL/auth/callback` and set `OIDC_*`.
 Local mail: `docker compose up -d mailpit`, then `SMTP_URL=smtp://localhost:1025` (UI on :8025).
 
 ## How a company joins
@@ -59,17 +59,17 @@ Local mail: `docker compose up -d mailpit`, then `SMTP_URL=smtp://localhost:1025
 3. Free is active immediately; Pro and Customize start as a 14-day trial. **There is no online payment gateway yet**, and the trial end is not enforced.
 4. People invited to an existing company use their invitation link instead; `platform create-company` remains for operators.
 
-## Operating the platform (humanTech staff)
+## Operating the platform (Convoy staff)
 Payroll is switched on **per company by us**, and statutory rules are **data we load and a second person approves** — no statutory value ships in code. Commands use the system DB role (`DATABASE_SYSTEM_URL`) and are audited:
 ```bash
 # Create a company; its first admin gets an invitation e-mail (add --print-link to see the link instead)
-pnpm --filter @humantech/database platform create-company acme --name "Acme Pvt Ltd" --admin-email owner@acme.example --operator you@humantech.example
+pnpm --filter @convoy/database platform create-company acme --name "Acme Pvt Ltd" --admin-email owner@acme.example --operator you@convoy.example
 # After a deploy that changes roles/permissions: copy the new role definitions into existing companies
-pnpm --filter @humantech/database platform sync-roles
-pnpm --filter @humantech/database platform payroll-requests
-pnpm --filter @humantech/database platform activate-payroll <company-slug> --operator you@humantech.example
-pnpm --filter @humantech/database platform import-rules rules.json --operator preparer@humantech.example
-pnpm --filter @humantech/database platform approve-rule <rule-id> --operator reviewer@humantech.example   # must be a different person
+pnpm --filter @convoy/database platform sync-roles
+pnpm --filter @convoy/database platform payroll-requests
+pnpm --filter @convoy/database platform activate-payroll <company-slug> --operator you@convoy.example
+pnpm --filter @convoy/database platform import-rules rules.json --operator preparer@convoy.example
+pnpm --filter @convoy/database platform approve-rule <rule-id> --operator reviewer@convoy.example   # must be a different person
 ```
 See `docs/runbooks/database-operations.md` and `docs/compliance/statutory-onboarding.md`.
 

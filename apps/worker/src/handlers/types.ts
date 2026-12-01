@@ -1,5 +1,5 @@
-import type { JobRunner } from '@humantech/jobs';
-import type { FileStorage } from '@humantech/storage';
+import type { JobRunner } from '@convoy/jobs';
+import type { FileStorage } from '@convoy/storage';
 import type { Mailer } from '../mailer';
 
 export interface Deps { mailer: Mailer; storage: FileStorage; webBaseUrl: string }

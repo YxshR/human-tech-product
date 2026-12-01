@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { PAYROLL_STATUSES, canTransition, SQLSTATE_TO_ERROR } from '@humantech/contracts';
+import { PAYROLL_STATUSES, canTransition, SQLSTATE_TO_ERROR } from '@convoy/contracts';
 import { closePools, pools } from './helpers';
 
 afterAll(closePools);

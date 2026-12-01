@@ -1,4 +1,4 @@
-import type { AuditView } from '@humantech/contracts';
+import type { AuditView } from '@convoy/contracts';
 import { loadPaged, type PageProps } from '@/lib/data';
 import { Card, Page, Pager, Table, fmtDateTime, NoAccess, Empty, humanize } from '@/components/ui';
 
@@ -18,7 +18,7 @@ export default async function Audit({ searchParams }: PageProps) {
           </form>
           <Card wide>
             <Table rows={res.rows} cols={[
-              { h: 'When', c: (a) => fmtDateTime(a.createdAt) }, { h: 'Who', c: (a) => <strong>{a.actorName ?? (a.source === 'system' ? 'humanTech operator' : 'System')}</strong> }, { h: 'What they did', c: (a) => <>{humanize(a.action.split('.').slice(1).join(' ') || a.action)}<div className="muted">{a.action}</div></> }, { h: 'On', c: (a) => humanize(a.entityType) },
+              { h: 'When', c: (a) => fmtDateTime(a.createdAt) }, { h: 'Who', c: (a) => <strong>{a.actorName ?? (a.source === 'system' ? 'Convoy operator' : 'System')}</strong> }, { h: 'What they did', c: (a) => <>{humanize(a.action.split('.').slice(1).join(' ') || a.action)}<div className="muted">{a.action}</div></> }, { h: 'On', c: (a) => humanize(a.entityType) },
               { h: 'Details', c: (a) => (
                 <details className="more"><summary>Before and after</summary><div><pre className="plain">{JSON.stringify({ reason: a.reason, before: a.before, after: a.after, requestId: a.requestId }, null, 1)}</pre></div></details>
               ) },

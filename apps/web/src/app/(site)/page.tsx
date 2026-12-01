@@ -5,7 +5,7 @@ import { Icon, type IconName } from '@/components/icons';
 import { Faq, PlanCards, Section } from '@/components/site';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: { absolute: 'humanTech — HR, attendance, leave and payroll for Indian companies' }, description: 'One place for people records, attendance, leave, payroll and hiring. Built for growing Indian companies.' };
+export const metadata = { title: { absolute: 'Convoy — HR, attendance, leave and payroll for Indian companies' }, description: 'One place for people records, attendance, leave, payroll and hiring. Built for growing Indian companies.' };
 
 const FEATURES: Array<[IconName, string, string]> = [
   ['users', 'People records', 'One profile per employee: documents, bank and ID details, history, branches, departments and managers.'],
@@ -32,7 +32,7 @@ export default async function Home() {
           <div>
             <span className="site-pill">Built for Indian companies</span>
             <h1>People operations,<br />without the spreadsheets.</h1>
-            <p className="lead">humanTech brings employee records, attendance, leave, payroll and hiring into one clear, secure place, so your team spends time on people, not paperwork.</p>
+            <p className="lead">Convoy brings employee records, attendance, leave, payroll and hiring into one clear, secure place, so your team spends time on people, not paperwork.</p>
             <div className="row" style={{ gap: 12, marginTop: 28 }}>
               <Link className="btn primary lg" href="/signup">Get started free <Icon name="arrowRight" size={16} /></Link>
               <Link className="btn lg" href="/pricing">See plans &amp; pricing</Link>

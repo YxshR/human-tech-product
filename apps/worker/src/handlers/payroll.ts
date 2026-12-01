@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { PermanentJobError } from '@humantech/jobs';
+import { PermanentJobError } from '@convoy/jobs';
 import { z } from 'zod';
 import { renderPayslipPdf } from '../payslip-pdf';
 import type { Register } from './types';

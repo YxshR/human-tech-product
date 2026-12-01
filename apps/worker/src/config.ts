@@ -13,7 +13,7 @@ const schema = z.object({
   SCHEDULER_INTERVAL_MS: z.coerce.number().int().min(1000).max(86_400_000).default(3_600_000),
   /** smtp://user:pass@host:587 (or smtps://). Unset in development => e-mails are logged, not sent. */
   SMTP_URL: z.string().url().optional(),
-  MAIL_FROM: z.string().min(3).default('humanTech <no-reply@humantech.local>'),
+  MAIL_FROM: z.string().min(3).default('Convoy <no-reply@convoy.local>'),
   /** Public web origin used to build links in e-mails. */
   WEB_BASE_URL: z.string().url().default('http://localhost:3000'),
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),

@@ -1,4 +1,4 @@
-import type { AdjustmentView, ComponentView, PayGroupView, PeriodView, RunView } from '@humantech/contracts';
+import type { AdjustmentView, ComponentView, PayGroupView, PeriodView, RunView } from '@convoy/contracts';
 import { can, employeeOptions, load, thisMonth, type PageProps } from '@/lib/data';
 import { runTone } from '@/lib/tones';
 import { ActionButton, ActionForm, Callout, Card, Empty, Page, Pill, Table, Tabs, fmtDate, fmtDateTime, humanize, inr, NoAccess } from '@/components/ui';
@@ -31,10 +31,10 @@ export default async function Payroll({ searchParams }: PageProps) {
 async function Activation({ status, back }: { status: Status; back: string }) {
   const manage = await can('payroll.manage_settings');
   return (
-    <Callout tone="warn" title={status.activationRequestedAt ? 'Activation requested: waiting for the humanTech team' : 'Payroll is not switched on yet'}>
+    <Callout tone="warn" title={status.activationRequestedAt ? 'Activation requested: waiting for the Convoy team' : 'Payroll is not switched on yet'}>
       {status.activationRequestedAt ? <p>You asked on {fmtDateTime(status.activationRequestedAt)}. We check your setup and switch payroll on; you will get a notification. Meanwhile you can keep preparing pay groups, structures and salaries.</p> : (
         <>
-          <p>Pay runs are switched on by the humanTech team after checking your setup. Prepare first: (1) add a pay group and a period in Setup, (2) build a salary structure in Compensation, (3) give each employee a salary. Then request activation.</p>
+          <p>Pay runs are switched on by the Convoy team after checking your setup. Prepare first: (1) add a pay group and a period in Setup, (2) build a salary structure in Compensation, (3) give each employee a salary. Then request activation.</p>
           {manage && <div className="row"><ActionButton path="/payroll/activation-request" back={back} ok="Activation requested. We will notify you." button="Request activation" tone="primary" /></div>}
         </>
       )}

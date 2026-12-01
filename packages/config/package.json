@@ -1,5 +1,5 @@
 {
-  "name": "@humantech/config",
+  "name": "@convoy/config",
   "version": "0.1.0",
   "private": true,
   "files": ["tsconfig.package.json"]

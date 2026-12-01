@@ -1,4 +1,4 @@
-import type { ExceptionView, PayslipView, RunItemView, RunView } from '@humantech/contracts';
+import type { ExceptionView, PayslipView, RunItemView, RunView } from '@convoy/contracts';
 import { can, load, loadOr404, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Card, KV, Empty, Page, Pill, Table, Tabs, fmtDateTime, humanize, inr } from '@/components/ui';
 import { runTone } from '@/lib/tones';

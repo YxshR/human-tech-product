@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { LogoMark } from './logo';
 import type { ReactNode } from 'react';
 import { cookies } from 'next/headers';
 import { Icon } from './icons';
@@ -9,7 +10,7 @@ export async function SiteHeader() {
   return (
     <header className="site-head">
       <div className="site-wrap site-head-in">
-        <Link href="/" className="site-brand"><span className="logo" aria-hidden="true">h</span><span className="brand">human<span>Tech</span></span></Link>
+        <Link href="/" className="site-brand"><span className="logo" aria-hidden="true"><LogoMark size={20} /></span><span className="brand">Con<span>voy</span></span></Link>
         <nav className="site-nav" aria-label="Main">
           <Link href="/#features">Features</Link><Link href="/#how">How it works</Link><Link href="/pricing">Pricing</Link><Link href="/#faq">FAQ</Link>
         </nav>
@@ -28,12 +29,12 @@ export function SiteFooter() {
   return (
     <footer className="site-foot">
       <div className="site-wrap site-foot-in">
-        <div><div className="site-brand"><span className="logo" aria-hidden="true">h</span><span className="brand">human<span>Tech</span></span></div>
+        <div><div className="site-brand"><span className="logo" aria-hidden="true"><LogoMark size={20} /></span><span className="brand">Con<span>voy</span></span></div>
           <p className="muted" style={{ maxWidth: 320 }}>HR, attendance, leave and payroll for growing Indian companies.</p></div>
         <div><strong>Product</strong><Link href="/#features">Features</Link><Link href="/pricing">Pricing</Link><Link href="/#faq">FAQ</Link></div>
         <div><strong>Account</strong><Link href="/login">Sign in</Link><Link href="/signup">Get started</Link></div>
       </div>
-      <div className="site-wrap muted site-legal">© {new Date().getFullYear()} humanTech. All rights reserved.</div>
+      <div className="site-wrap muted site-legal">© {new Date().getFullYear()} Convoy. All rights reserved.</div>
     </footer>
   );
 }

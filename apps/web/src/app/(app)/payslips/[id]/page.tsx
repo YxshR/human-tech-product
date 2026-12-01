@@ -1,4 +1,4 @@
-import type { PayslipView } from '@humantech/contracts';
+import type { PayslipView } from '@convoy/contracts';
 import { can, loadOr404, type PageProps } from '@/lib/data';
 import { Card, Page, Tiles, fmtDate, inr } from '@/components/ui';
 import { Icon } from '@/components/icons';

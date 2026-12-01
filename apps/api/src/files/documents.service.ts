@@ -1,12 +1,12 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { DOCUMENT_CONTENT_TYPES, DocumentView, OWN_DOCUMENT_TYPES, createDocument } from '@humantech/contracts';
+import { DOCUMENT_CONTENT_TYPES, DocumentView, OWN_DOCUMENT_TYPES, createDocument } from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
 import { ApiError, forbidden, notFound } from '../common/errors';
-import { authorizeOnEmployee, hasPermission } from '@humantech/authz';
+import { authorizeOnEmployee, hasPermission } from '@convoy/authz';
 import { employeeFor } from '../common/employee-access';
 import { FILE_STORAGE, FileStorage } from './storage';
 

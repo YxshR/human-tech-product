@@ -1,5 +1,5 @@
 import type { AttendanceDayView, AttendanceSummaryView, CorrectionView, PayrollPeriodLite } from './types';
-import { MARKABLE_STATUSES } from '@humantech/contracts';
+import { MARKABLE_STATUSES } from '@convoy/contracts';
 import { can, employeeOptions, isMonth, load, loadPaged, monthRange, myself, thisMonth, today, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Callout, Card, Details, Empty, Page, Pager, Pill, Table, Tabs, Tiles, fmtDate, fmtDateTime, fmtMonth, humanize, NoAccess } from '@/components/ui';
 

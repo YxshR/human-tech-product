@@ -1,4 +1,4 @@
-import type { CallStatus } from '@humantech/contracts';
+import type { CallStatus } from '@convoy/contracts';
 
 // Kept here (not imported from the contracts) so the browser does not download the validation library for one list.
 // test/call-status.test.ts checks it matches CALL_STATUSES.

@@ -20,7 +20,7 @@ export default async function Signup({ searchParams }: PageProps) {
     <section className="site-sec"><div className="site-wrap" style={{ maxWidth: 560 }}>
       <div className="card" style={{ padding: 32, margin: 0 }}>
         <ol className="stepper" aria-label="Sign-up steps"><li className="on" aria-current="step"><span className="n">1</span>Sign in</li><li><span className="n">2</span>Choose a plan and name your company</li></ol>
-        <h1>Create your company on humanTech</h1>
+        <h1>Create your company on Convoy</h1>
         <p className="muted" style={{ marginTop: 8 }}>It takes about a minute. First sign in with your Google account, then pick a plan and name your company. No card is needed.</p>
         {plan && <div className="callout ok" style={{ marginTop: 16 }}><Icon name="check" size={18} /><div><strong>You chose {plan.name}{plan.price ? ` · ${plan.price} ${plan.per}` : ''}</strong><p>You can change this on the next step.</p></div></div>}
         {offline

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { PERIODS, type PerformanceView, type Period } from '@humantech/contracts';
+import { PERIODS, type PerformanceView, type Period } from '@convoy/contracts';
 import { load } from '@/lib/data';
 import { Card, StatGrid, Table, Tiles, fmtDate, fmtMonth, inr } from '@/components/ui';
 

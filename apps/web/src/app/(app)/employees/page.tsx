@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { EmployeeView } from '@humantech/contracts';
+import type { EmployeeView } from '@convoy/contracts';
 import { can, loadPaged, type PageProps } from '@/lib/data';
 import { Avatar, Card, Empty, NoAccess, Page, Pager, Pill, Table, humanize } from '@/components/ui';
 import { Icon } from '@/components/icons';

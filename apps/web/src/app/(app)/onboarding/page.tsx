@@ -1,4 +1,4 @@
-import type { TaskView, TemplateView } from '@humantech/contracts';
+import type { TaskView, TemplateView } from '@convoy/contracts';
 import { can, load, type PageProps } from '@/lib/data';
 import Link from 'next/link';
 import { ActionForm, Card, Empty, Page, Pill, Table, Tabs, fmtDate } from '@/components/ui';

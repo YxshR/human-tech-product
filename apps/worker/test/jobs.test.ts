@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { JobRunner, PostgresJobQueue } from '@humantech/jobs';
-import { LocalFileStorage } from '@humantech/storage';
+import { JobRunner, PostgresJobQueue } from '@convoy/jobs';
+import { LocalFileStorage } from '@convoy/storage';
 import { World, createWorld } from '../../api/test/fixtures';
 import { FinalRun, seedFinalizedRun } from '../../api/test/payroll-fixture';
 import { MemoryMailer } from '../src/mailer';
@@ -75,7 +75,7 @@ describe('invitation.email', () => {
     await drain();
     expect(mailer.sent).toHaveLength(1);
     const m = mailer.sent[0]!;
-    expect(m.to).toBe('new.joiner@example.test'); expect(m.subject).toMatch(/^Join .* on humanTech$/);
+    expect(m.to).toBe('new.joiner@example.test'); expect(m.subject).toMatch(/^Join .* on Convoy$/);
     expect(m.text).toContain(`https://app.example.test/accept-invite?token=${encodeURIComponent(inv.acceptToken)}`); expect(m.html).toContain('accept-invite?token=');
     const row = (await outbox('invitation.email')).find((o) => o.aggregate_id === inv.id);
     expect(row.processed_at).not.toBeNull(); expect(row.payload).not.toHaveProperty('token'); expect(row.payload.email).toBe('new.joiner@example.test');

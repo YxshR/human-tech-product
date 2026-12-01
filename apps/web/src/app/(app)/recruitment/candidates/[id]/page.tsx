@@ -1,4 +1,4 @@
-import { ACTIVITY_TYPES, CANDIDATE_STAGES, EMPLOYMENT_TYPES, INTERVIEW_OUTCOMES, type ActivityView, type BranchView, type CandidateView, type InterviewView, type JobView, type StageHistoryView } from '@humantech/contracts';
+import { ACTIVITY_TYPES, CANDIDATE_STAGES, EMPLOYMENT_TYPES, INTERVIEW_OUTCOMES, type ActivityView, type BranchView, type CandidateView, type InterviewView, type JobView, type StageHistoryView } from '@convoy/contracts';
 import { CallStatusSelect } from '@/components/call-status';
 import { CALL_LABEL } from '@/lib/call-labels';
 import { interviewFields } from '../../interview-fields';

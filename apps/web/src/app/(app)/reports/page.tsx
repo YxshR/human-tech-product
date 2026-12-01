@@ -1,4 +1,4 @@
-import { REPORT_KEYS, type ExportView, type ReportResult } from '@humantech/contracts';
+import { REPORT_KEYS, type ExportView, type ReportResult } from '@convoy/contracts';
 import { can, load, type PageProps } from '@/lib/data';
 import { ActionForm, Card, Empty, Page, Pill, Table, fmtDateTime, humanize, NoAccess } from '@/components/ui';
 

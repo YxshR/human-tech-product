@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import { PermissionKey, authorizeOnEmployee } from '@humantech/authz';
+import { PermissionKey, authorizeOnEmployee } from '@convoy/authz';
 import { RequestAuth } from '../auth/auth-context';
 import { forbidden, notFound } from './errors';
 

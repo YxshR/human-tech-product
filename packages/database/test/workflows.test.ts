@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { PoolClient } from 'pg';
-import { PERMISSION_KEYS } from '@humantech/authz';
+import { PERMISSION_KEYS } from '@convoy/authz';
 import { withContext } from '../src';
 import { closePools, makeEmployee, makeTenant, makeUser, pools, sqlstate, TestTenant, ensureCatalogue } from './helpers';
 

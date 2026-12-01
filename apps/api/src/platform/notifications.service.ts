@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { NOTIFICATION_EVENTS, NotificationView, PreferenceView, decodeCursor, encodeCursor, eventKey, notificationListQuery, setNotificationPreference } from '@humantech/contracts';
+import { NOTIFICATION_EVENTS, NotificationView, PreferenceView, decodeCursor, encodeCursor, eventKey, notificationListQuery, setNotificationPreference } from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { ApiError, notFound } from '../common/errors';

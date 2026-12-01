@@ -21,7 +21,7 @@ Everything below was either a reconciliation of contradictions in the source doc
 | Employee list | Archived people appeared in lists | Hidden unless `status=archived` is asked for | Matches what the screen promises |
 | Pay run | Zero paid days produced a silent zero payslip | `ZERO_PAID_DAYS` warning exception | Visible before approval |
 | Web sessions | — | Company is chosen at first sign-in (`/auth/company`); a stale company cookie is replaced | A person with one company never sees a picker |
-| Web build on Vercel | `Can't resolve '@humantech/contracts'` — workspace packages are consumed from `dist` and were not built | The web `build` script builds `@humantech/contracts` (and `authz`) first | Vercel builds only the web app |
+| Web build on Vercel | `Can't resolve '@convoy/contracts'` — workspace packages are consumed from `dist` and were not built | The web `build` script builds `@convoy/contracts` (and `authz`) first | Vercel builds only the web app |
 | Web UI | Plain sidebar and forms | New design system: light/dark theme, icon sidebar (collapsible, mobile drawer), ⌘K / `/` command palette with live employee and candidate search (`/search`), toasts, confirm dialogs, button progress, loading skeleton, role-aware home screen | Easier to learn and faster to use |
 | Sign-in page | `/` redirected straight to the identity provider; with no `OIDC_*`/`API_URL`/`APP_URL` set (e.g. a fresh Vercel deploy) the app threw errors and showed nothing | Public `/login` page (also the signed-out home); clear list of missing settings; provider/config failures return to `/login?error=` instead of crashing; redirects work without `APP_URL` | A deployment always shows something useful |
 | Developer testing | No way to sign in without a real identity provider | `tools/dev/dev-idp.mjs` (local e-mail + password sign-in, 7 demo accounts) and `tools/dev/demo-seed.mjs` (demo company, branch, 3 employees); both refuse `NODE_ENV=production`; the `/login` page lists the accounts only in dev | Try every role locally |
@@ -39,10 +39,10 @@ Everything below was either a reconciliation of contradictions in the source doc
 `FIELD_ENCRYPTION_KEYS`, `BLIND_INDEX_KEY`, `FILE_SIGNING_SECRET`, `STORAGE_DRIVER`, `STORAGE_LOCAL_DIR`, `S3_*`, `MAX_UPLOAD_BYTES`, `SMTP_URL`, `MAIL_FROM`, `WEB_BASE_URL`, `SCHEDULER_INTERVAL_MS`, `WORKER_POLL_MS`, `OIDC_SCOPE` (web), `OPERATOR_EMAIL` (platform CLI). The previous `OBJECT_STORAGE_*` / `EMAIL_*` placeholders were never read by code and were removed.
 
 ## New packages and tooling
-`@humantech/storage` (local + S3), `@humantech/jobs`, platform operator CLI in `@humantech/database`, a four-target Dockerfile (`api`, `worker`, `web`, `database`; uses `pnpm deploy --legacy`, which pnpm 10 requires).
+`@convoy/storage` (local + S3), `@convoy/jobs`, platform operator CLI in `@convoy/database`, a four-target Dockerfile (`api`, `worker`, `web`, `database`; uses `pnpm deploy --legacy`, which pnpm 10 requires).
 
 ## Known limits — read before go-live
-- **No statutory values ship.** Provident fund, ESI, professional tax, TDS/labour-welfare rules must be loaded and approved per `docs/compliance/statutory-onboarding.md`; payroll is off until humanTech activates a company.
+- **No statutory values ship.** Provident fund, ESI, professional tax, TDS/labour-welfare rules must be loaded and approved per `docs/compliance/statutory-onboarding.md`; payroll is off until Convoy activates a company.
 - Plan limits **and plan feature differences** are displayed but not enforced; there is no online payment gateway: Pro and Customize start as a 14-day trial that is not enforced.
 - Subscription limits are displayed (Billing) but **not enforced**.
 - Notifications reach the person who made a request (leave, profile change, bank, payslip); e-mail is sent only for invitations, when `SMTP_URL` is set. There are no approver-side reminders.

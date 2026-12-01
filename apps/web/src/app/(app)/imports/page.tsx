@@ -1,4 +1,4 @@
-import { IMPORT_COLUMNS, IMPORT_TYPES, type ImportView } from '@humantech/contracts';
+import { IMPORT_COLUMNS, IMPORT_TYPES, type ImportView } from '@convoy/contracts';
 import { can, load, type PageProps } from '@/lib/data';
 import { importTone } from '@/lib/tones';
 import { Empty, Card, Page, Pill, Table, UploadForm, fmtDateTime, humanize, NoAccess } from '@/components/ui';
@@ -22,9 +22,9 @@ export default async function Imports({ searchParams }: PageProps) {
                 <div><dt>Size</dt><dd>Up to 2,000 rows per file. The first row must be the column names.</dd></div>
               </dl>
               <div className="grid2" style={{ marginBottom: 0 }}>
-                <div><h3>If a row is already in humanTech, stop</h3><p className="hint" style={{ marginBottom: 10 }}>Safest. Duplicates are reported as problems for you to look at.</p>
+                <div><h3>If a row is already in Convoy, stop</h3><p className="hint" style={{ marginBottom: 10 }}>Safest. Duplicates are reported as problems for you to look at.</p>
                   <UploadForm label="CSV file" path={`/imports/${t}?duplicatePolicy=reject`} type="text/csv" accept=".csv,text/csv" back="/imports" then="/imports/{id}" ok="File checked" button="Check this file" /></div>
-                <div><h3>If a row is already in humanTech, skip it</h3><p className="hint" style={{ marginBottom: 10 }}>Use this to re-upload a file after adding new rows to it.</p>
+                <div><h3>If a row is already in Convoy, skip it</h3><p className="hint" style={{ marginBottom: 10 }}>Use this to re-upload a file after adding new rows to it.</p>
                   <UploadForm label="CSV file" path={`/imports/${t}?duplicatePolicy=skip`} type="text/csv" accept=".csv,text/csv" back="/imports" then="/imports/{id}" ok="File checked" button="Check this file" /></div>
               </div>
             </Card>

@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { PermissionKey, hasPermission, inBranchScope } from '@humantech/authz';
-import { ExportView, REPORT_KEYS, ReportFilters, ReportKey, ReportResult, createExport, reportFilters, reportQuery } from '@humantech/contracts';
+import { PermissionKey, hasPermission, inBranchScope } from '@convoy/authz';
+import { ExportView, REPORT_KEYS, ReportFilters, ReportKey, ReportResult, createExport, reportFilters, reportQuery } from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';

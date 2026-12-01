@@ -1,10 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { authorizeOnEmployee, hasPermission } from '@humantech/authz';
+import { authorizeOnEmployee, hasPermission } from '@convoy/authz';
 import {
   LeaveBalanceView, LeaveLedgerEntry, LeavePolicyView, LeaveRequestView, LeaveTypeView, adjustBalance, applyLeave, createLeavePolicy,
   createLeaveType, decideLeave, decodeCursor, encodeCursor, leaveRequestQuery, runAccrual, runYearEnd, updateLeaveType,
-} from '@humantech/contracts';
+} from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';

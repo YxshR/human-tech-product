@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   BranchView, HolidayView, OrgItemView, OrgResource, createBranch, createHoliday, createOrgItem, holidayQuery, updateBranch, updateOrgItem,
-} from '@humantech/contracts';
+} from '@convoy/contracts';
 import { z } from 'zod';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';

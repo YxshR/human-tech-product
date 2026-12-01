@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { authorizeOnEmployee } from '@humantech/authz';
+import { authorizeOnEmployee } from '@convoy/authz';
 import {
   EXIT_TRANSITIONS, ExitView, TaskView, TemplateView, completeOnboarding, createTask, createTemplate, instantiateTasks, startExit, updateExit, updateTask, updateTemplate,
-} from '@humantech/contracts';
+} from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';

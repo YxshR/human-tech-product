@@ -2,7 +2,7 @@
 import {
   DOCUMENT_TYPES, GENDERS, IDENTIFIER_PATTERNS, IDENTIFIER_TYPES, MARITAL, EMPLOYMENT_TYPES,
   type BankView, type BranchView, type InvitationView, type RoleView, type DocumentView, type EmergencyContactView, type EmployeeView, type ExitView, type IdentifierView, type OrgItemView, type PersonalView, type TaskView,
-} from '@humantech/contracts';
+} from '@convoy/contracts';
 import { uploadDocument } from '@/lib/actions';
 import { can, load, loadOr404, options, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Callout, Card, Details, Empty, Fields, KV, Page, Pill, Table, Tabs, dash, fmtDate, fmtDateTime, humanize, type FieldSpec, NoAccess } from '@/components/ui';

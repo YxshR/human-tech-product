@@ -1,4 +1,4 @@
-import type { AccessUserView, BranchView, InvitationView, RoleView } from '@humantech/contracts';
+import type { AccessUserView, BranchView, InvitationView, RoleView } from '@convoy/contracts';
 import { can, load, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Avatar, Callout, Card, Details, Empty, Page, Pill, Table, Tabs, fmtDateTime, humanize, NoAccess } from '@/components/ui';
 

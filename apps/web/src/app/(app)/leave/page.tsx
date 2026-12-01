@@ -1,4 +1,4 @@
-import type { LeaveBalanceView, LeaveRequestView, LeaveTypeView } from '@humantech/contracts';
+import type { LeaveBalanceView, LeaveRequestView, LeaveTypeView } from '@convoy/contracts';
 import { can, load, loadPaged, today, type PageProps } from '@/lib/data';
 import Link from 'next/link';
 import { ActionButton, ActionForm, Card, Details, Empty, Page, Pager, Pill, Table, Tabs, Tiles, fmtDate, humanize, NoAccess } from '@/components/ui';

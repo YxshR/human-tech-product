@@ -1,5 +1,5 @@
 'use client';
-import type { CallStatus } from '@humantech/contracts';
+import type { CallStatus } from '@convoy/contracts';
 import { submit } from '@/lib/actions';
 import { CALL_LABEL, CALL_ORDER, CALL_TONE } from '@/lib/call-labels';
 

@@ -1,10 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { hasPermission } from '@humantech/authz';
+import { hasPermission } from '@convoy/authz';
 import {
   EarningView, InterviewView, MyTaskItem, PerformanceView, Period, PlacementView, RecruiterView, TargetView,
   createUserTask, interviewListQuery, performanceQuery, recordEarning, scheduleInterview, setTarget, updateInterview, voidEarning,
-} from '@humantech/contracts';
+} from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
