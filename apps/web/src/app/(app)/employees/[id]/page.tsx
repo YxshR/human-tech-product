@@ -5,14 +5,15 @@ import {
 } from '@humantech/contracts';
 import { uploadDocument } from '@/lib/actions';
 import { can, load, loadOr404, options, type PageProps } from '@/lib/data';
-import { ActionButton, ActionForm, Avatar, Callout, Card, Details, Empty, Fields, KV, Page, Pill, Table, Tabs, dash, fmtDate, fmtDateTime, humanize, type FieldSpec, NoAccess } from '@/components/ui';
+import { ActionButton, ActionForm, Callout, Card, Details, Empty, Fields, KV, Page, Pill, Table, Tabs, dash, fmtDate, fmtDateTime, humanize, type FieldSpec, NoAccess } from '@/components/ui';
 import { SubmitButton } from '@/components/submit-button';
 import { LoginCodePanel } from '@/components/login-code';
 import { SalaryTab, LeaveTab } from './more-tabs';
 import { CustomTab } from './custom-tab';
+import { AssetsCard, DOC_LABEL, EducationCard, EmploymentCard, ProfilePhoto } from '@/components/profile-sections';
 
 export const metadata = { title: 'Employee' };
-const TABS: Array<[string, string]> = [['overview', 'Overview'], ['personal', 'Personal'], ['ids', 'IDs & bank'], ['documents', 'Documents'], ['onboarding', 'Onboarding & exit'], ['custom', 'Custom fields'], ['salary', 'Salary'], ['leave', 'Leave']];
+const TABS: Array<[string, string]> = [['overview', 'Overview'], ['personal', 'Personal'], ['ids', 'IDs & bank'], ['documents', 'Documents'], ['assets', 'Assets'], ['background', 'Education & experience'], ['onboarding', 'Onboarding & exit'], ['custom', 'Custom fields'], ['salary', 'Salary'], ['leave', 'Leave']];
 
 export default async function EmployeePage({ params, searchParams }: PageProps<{ id: string }>) {
   const { id } = await params;
@@ -21,14 +22,17 @@ export default async function EmployeePage({ params, searchParams }: PageProps<{
   const tab = TABS.some(([k]) => k === sp.tab) ? sp.tab! : 'overview';
   const base = `/employees/${id}`;
   const back = `${base}?tab=${tab}`;
+  const docs = await load<DocumentView[]>(`/employees/${id}/documents`);
   return (
     <Page title={`${e.firstName} ${e.lastName ?? ''}`.trim()} sub={`Employee no. ${e.employeeNumber} · ${humanize(e.employmentType)}${e.joinedAt ? ` · joined ${fmtDate(e.joinedAt)}` : ''}`} sp={sp}
-      back={{ href: '/employees', label: 'Employees' }} lead={<Avatar name={`${e.firstName} ${e.lastName ?? ''}`} size="lg" />} actions={<Pill>{e.employmentStatus}</Pill>}>
+      back={{ href: '/employees', label: 'Employees' }} lead={<ProfilePhoto employeeId={id} name={`${e.firstName} ${e.lastName ?? ''}`.trim()} docs={docs} />} actions={<Pill>{e.employmentStatus}</Pill>}>
       <Tabs base={base} current={tab} items={TABS} />
       {tab === 'overview' && <Overview e={e} back={back} />}
       {tab === 'personal' && <Personal id={id} back={back} />}
       {tab === 'ids' && <IdsBank id={id} back={back} />}
       {tab === 'documents' && <Documents id={id} back={back} />}
+      {tab === 'assets' && <AssetsCard employeeId={id} back={back} self={false} />}
+      {tab === 'background' && <Background id={id} back={back} docs={docs} />}
       {tab === 'onboarding' && <Onboarding id={id} back={back} status={e.employmentStatus} />}
       {tab === 'custom' && <CustomTab kind="employees" id={id} back={back} />}
       {tab === 'salary' && <SalaryTab id={id} back={back} />}
@@ -48,10 +52,10 @@ async function Overview({ e, back }: { e: EmployeeView; back: string }) {
   const appUrl = process.env.APP_URL ?? '';
   const branches = (await load<BranchView[]>('/branches')) ?? []; const departments = (await load<OrgItemView[]>('/org/departments')) ?? []; const designations = (await load<OrgItemView[]>('/org/designations')) ?? [];
   const fields: FieldSpec[] = [
-    { name: 's:firstName', label: 'First name', value: e.firstName, required: true }, { name: 's:lastName', label: 'Last name', value: e.lastName ?? '' }, { name: 's:workEmail', label: 'Work email', kind: 'email', value: e.workEmail ?? '' },
+    { name: 's:firstName', label: 'First name', value: e.firstName, required: true }, { name: 's:lastName', label: 'Last name', value: e.lastName ?? '' }, { name: 's:workEmail', label: 'Work email', kind: 'email', value: e.workEmail ?? '' }, { name: 's:officePhone', label: 'Office number', kind: 'tel', value: e.officePhone ?? '', hint: 'Digits only, optional leading +' },
     { name: 's:branchId', label: 'Branch', kind: 'select', required: true, value: e.branchId, options: options(branches, (b) => b.id, (b) => b.name) },
     { name: 's:departmentId', label: 'Department', kind: 'select', value: e.departmentId, options: options(departments.filter((d) => d.status === 'active'), (d) => d.id, (d) => d.name) },
-    { name: 's:designationId', label: 'Designation', kind: 'select', options: options(designations.filter((d) => d.status === 'active'), (d) => d.id, (d) => d.name) },
+    { name: 's:designationId', label: 'Designation', kind: 'select', value: e.designationId ?? undefined, options: options(designations.filter((d) => d.status === 'active'), (d) => d.id, (d) => d.name) },
     { name: 's:employmentType', label: 'Employment type', kind: 'select', required: true, value: e.employmentType, options: EMPLOYMENT_TYPES.map((t) => [t, humanize(t)]) },
     { name: 'd:joinedAt', label: 'Joining date', kind: 'date', value: e.joinedAt },
   ];
@@ -59,7 +63,7 @@ async function Overview({ e, back }: { e: EmployeeView; back: string }) {
     <>
       {e.employmentStatus === 'onboarding' && <Callout title="This person is still onboarding"><p>Finish their checklist on the “Onboarding &amp; exit” tab, then complete onboarding to make them active.</p></Callout>}
       <Card title="At a glance">
-        <KV items={[['Status', <Pill key="s">{e.employmentStatus}</Pill>], ['Employment type', humanize(e.employmentType)], ['Branch', branches.find((b) => b.id === e.branchId)?.name ?? '—'], ['Department', departments.find((d) => d.id === e.departmentId)?.name ?? '—'], ['Work email', dash(e.workEmail)], ...(e.phone !== undefined ? [['Phone', dash(e.phone)] as [string, string]] : []), ...(e.personalEmail !== undefined ? [['Personal email', dash(e.personalEmail)] as [string, string]] : [])]} />
+        <KV items={[['Status', <Pill key="s">{e.employmentStatus}</Pill>], ['Employment type', humanize(e.employmentType)], ['Branch', branches.find((b) => b.id === e.branchId)?.name ?? '—'], ['Department', departments.find((d) => d.id === e.departmentId)?.name ?? '—'], ['Work email', dash(e.workEmail)], ['Office number', dash(e.officePhone)], ...(e.phone !== undefined ? [['Phone', dash(e.phone)] as [string, string]] : []), ...(e.personalEmail !== undefined ? [['Personal email', dash(e.personalEmail)] as [string, string]] : [])]} />
       </Card>
       {(manageLogin || issueLogin) && !['archived', 'exited'].includes(e.employmentStatus) && (
         <Card title="Sign-in" desc={linked ? `${e.firstName} can sign in and see their own profile, attendance, leave and payslips.` : `Give ${e.firstName} a way to sign in. They will see their own profile, attendance, leave and payslips: nobody else's.`}>
@@ -121,6 +125,16 @@ const addressFields = (prefix: string, label: string, a: Record<string, unknown>
   { name: `s:${prefix}.city`, label: 'City', value: (a?.city as string) ?? '' }, { name: `s:${prefix}.state`, label: 'State', value: (a?.state as string) ?? '' }, { name: `s:${prefix}.postalCode`, label: 'PIN code', value: (a?.postalCode as string) ?? '' },
 ];
 
+async function Background({ id, back, docs }: { id: string; back: string; docs: DocumentView[] | null }) {
+  const [edit, upload] = await Promise.all([can('employee.update'), can('document.upload')]);
+  return (
+    <>
+      <EducationCard employeeId={id} back={back} editable={edit} docs={docs} canUpload={upload} />
+      <EmploymentCard employeeId={id} back={back} editable={edit} docs={docs} canUpload={upload} />
+    </>
+  );
+}
+
 async function Personal({ id, back }: { id: string; back: string }) {
   const p = await load<PersonalView>(`/employees/${id}/personal`);
   const contacts = await load<EmergencyContactView[]>(`/employees/${id}/emergency-contacts`);
@@ -134,9 +148,12 @@ async function Personal({ id, back }: { id: string; back: string }) {
           <ActionForm method="PUT" path={`/employees/${id}/personal`} back={back} ok="Personal details saved" button="Save" fields={[
             { name: 'z:dateOfBirth', label: 'Date of birth', kind: 'date', value: p.dateOfBirth }, { name: 'z:gender', label: 'Gender', kind: 'select', value: p.gender, options: GENDERS.map((g) => [g, humanize(g)]) },
             { name: 'z:maritalStatus', label: 'Marital status', kind: 'select', value: p.maritalStatus, options: MARITAL.map((g) => [g, humanize(g)]) }, { name: 'z:nationality', label: 'Nationality', value: p.nationality },
+            { name: 'z:fatherName', label: "Father's name", value: p.fatherName }, { name: 'z:fatherPhone', label: "Father's phone", kind: 'tel', value: p.fatherPhone },
+            { name: 'z:motherName', label: "Mother's name", value: p.motherName }, { name: 'z:motherPhone', label: "Mother's phone", kind: 'tel', value: p.motherPhone },
             ...addressFields('currentAddress', 'Current address', has(p.currentAddress) ? p.currentAddress : undefined), ...addressFields('permanentAddress', 'Permanent address', has(p.permanentAddress) ? p.permanentAddress : undefined),
           ]} />
-        ) : <KV items={[['Date of birth', fmtDate(p.dateOfBirth)], ['Gender', humanize(p.gender)], ['Marital status', humanize(p.maritalStatus)], ['Nationality', dash(p.nationality)]]} />}
+        ) : <KV items={[['Date of birth', fmtDate(p.dateOfBirth)], ['Gender', humanize(p.gender)], ['Marital status', humanize(p.maritalStatus)], ['Nationality', dash(p.nationality)],
+          ["Father's name", dash(p.fatherName)], ["Father's phone", dash(p.fatherPhone)], ["Mother's name", dash(p.motherName)], ["Mother's phone", dash(p.motherPhone)]]} />}
       </Card>
       <Card title="Emergency contacts" wide>
         {contacts === null ? <NoAccess what="this section" /> : (
@@ -202,7 +219,7 @@ async function Documents({ id, back }: { id: string; back: string }) {
     <>
       <Card wide>
         <Table rows={docs} cols={[
-          { h: 'Document', c: (d) => <><strong>{d.title ?? humanize(d.documentType)}</strong><div className="muted">{d.filename}</div></> }, { h: 'Type', c: (d) => humanize(d.documentType) },
+          { h: 'Document', c: (d) => <><strong>{d.title ?? humanize(d.documentType)}</strong><div className="muted">{d.filename}</div></> }, { h: 'Type', c: (d) => DOC_LABEL[d.documentType] ?? humanize(d.documentType) },
           { h: 'Status', c: (d) => <Pill>{d.status === 'clean' ? 'uploaded' : d.status}</Pill> }, { h: 'Expires', c: (d) => fmtDate(d.expiresOn) }, { h: 'Added', c: (d) => fmtDateTime(d.createdAt) },
           { h: '', c: (d) => (
             <>
@@ -217,7 +234,7 @@ async function Documents({ id, back }: { id: string; back: string }) {
         <Card title="Upload a document" desc="PDF, JPG or PNG. Only people whose role allows it can see or download documents.">
           <form action={uploadDocument} className="form">
             <input type="hidden" name="employeeId" value={id} /><input type="hidden" name="_back" value={back} />
-            <Fields fields={[{ name: 'documentType', label: 'Type', kind: 'select', required: true, options: DOCUMENT_TYPES.map((t) => [t, humanize(t)]) }, { name: 'title', label: 'Title', placeholder: 'Optional, e.g. Offer letter 2026' }, { name: 'expiresOn', label: 'Expires on', kind: 'date', hint: 'Optional. For documents such as a passport or visa.' }]} />
+            <Fields fields={[{ name: 'documentType', label: 'Type', kind: 'select', required: true, options: DOCUMENT_TYPES.map((t) => [t, DOC_LABEL[t] ?? humanize(t)]) }, { name: 'title', label: 'Title', placeholder: 'Optional, e.g. Offer letter 2026' }, { name: 'expiresOn', label: 'Expires on', kind: 'date', hint: 'Optional. For documents such as a passport or visa.' }]} />
             <label><span>File<span className="req" aria-hidden="true">*</span></span><input type="file" name="file" accept="application/pdf,image/jpeg,image/png" required /></label>
             <SubmitButton tone="primary">Upload document</SubmitButton>
           </form>

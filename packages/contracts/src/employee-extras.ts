@@ -131,3 +131,9 @@ export type PreviousEmploymentView = {
   id: string; employeeId: string; employerName: string; designation: string | null; fromDate: string; toDate: string; reasonForLeaving: string | null;
   referenceName: string | null; referencePhone: string | null;
 };
+
+/** The work side of a profile, with names filled in so an employee can read their own without org-wide permissions. */
+export type ProfessionalView = {
+  employeeId: string; employeeNumber: string; name: string; workEmail: string | null; officePhone: string | null; employmentType: string; employmentStatus: string;
+  joinedAt: string | null; branch: string | null; department: string | null; designation: string | null; manager: string | null; managerEmail: string | null;
+};

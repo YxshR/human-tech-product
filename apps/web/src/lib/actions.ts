@@ -89,6 +89,8 @@ export async function uploadDocument(fd: FormData): Promise<void> {
       documentType: String(fd.get('documentType') ?? 'other'), ...(String(fd.get('title') ?? '').trim() ? { title: String(fd.get('title')).trim() } : {}),
       filename: file.name.replace(/[\\/\0]/g, '_').slice(0, 150) || 'document', contentType, sizeBytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
       ...(expiresOn ? { expiresOn } : {}),
+      ...(/^[0-9a-f-]{36}$/i.test(String(fd.get('educationId') ?? '')) ? { educationId: String(fd.get('educationId')) } : {}),
+      ...(/^[0-9a-f-]{36}$/i.test(String(fd.get('previousEmploymentId') ?? '')) ? { previousEmploymentId: String(fd.get('previousEmploymentId')) } : {}),
     };
     const created = await api<{ data: { upload: { path: string } } }>(`/employees/${employeeId}/documents`, { method: 'POST', body: meta });
     await api(created.data.upload.path, { method: 'PUT', rawBody: bytes, contentType });

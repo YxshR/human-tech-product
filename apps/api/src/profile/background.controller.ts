@@ -9,6 +9,9 @@ import { BackgroundService } from './background.service';
 export class BackgroundController {
   constructor(@Inject(BackgroundService) private readonly svc: BackgroundService) {}
 
+  @Get('employees/:id/professional') @RequirePermission('employee.read', 'profile.read_own')
+  async professional(@Req() req: Request, @Param('id', uuidParam) id: string) { return { data: await this.svc.professional(req.auth!, id) }; }
+
   @Get('employees/:id/assets') @RequirePermission('employee.read', 'profile.read_own')
   async assets(@Req() req: Request, @Param('id', uuidParam) id: string) { return { data: await this.svc.listAssets(req.auth!, id) }; }
   @Post('employees/:id/assets') @HttpCode(201) @RequirePermission('asset.manage')

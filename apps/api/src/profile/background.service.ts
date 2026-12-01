@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import {
-  AssetView, EducationView, PreviousEmploymentView, addEducation, addPreviousEmployment, issueAsset, returnAsset,
+  AssetView, EducationView, PreviousEmploymentView, ProfessionalView, addEducation, addPreviousEmployment, issueAsset, returnAsset,
 } from '@humantech/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
@@ -41,6 +41,27 @@ const jobView = (r: Row): PreviousEmploymentView => ({
 @Injectable()
 export class BackgroundService {
   constructor(@Inject(Database) private readonly db: Database, @Inject(AuditService) private readonly audit: AuditService) {}
+
+  // ---- professional details -----------------------------------------------------------------------------------------
+  async professional(a: RequestAuth, employeeId: string): Promise<ProfessionalView> {
+    return this.db.run(ctxOf(a), async (c) => {
+      await employeeFor(c, a, employeeId, 'employee.read', { allowOwn: 'profile.read_own' });
+      const r = (await c.query(
+        `SELECT e.id, e.employee_number, trim(e.first_name || ' ' || COALESCE(e.last_name,'')) AS name, e.work_email, e.office_phone, e.employment_type, e.employment_status,
+                to_char(e.joined_at,'YYYY-MM-DD') AS joined_at, b.name AS branch, d.name AS department, g.name AS designation,
+                NULLIF(trim(COALESCE(m.first_name,'') || ' ' || COALESCE(m.last_name,'')), '') AS manager, m.work_email AS manager_email
+           FROM employees e
+           LEFT JOIN branches b ON b.tenant_id=e.tenant_id AND b.id=e.branch_id
+           LEFT JOIN departments d ON d.tenant_id=e.tenant_id AND d.id=e.department_id
+           LEFT JOIN designations g ON g.tenant_id=e.tenant_id AND g.id=e.designation_id
+           LEFT JOIN employees m ON m.tenant_id=e.tenant_id AND m.id=e.manager_id
+          WHERE e.tenant_id=$1 AND e.id=$2`, [a.tenantId, employeeId])).rows[0]!;
+      return {
+        employeeId, employeeNumber: r.employee_number, name: r.name, workEmail: s(r.work_email), officePhone: s(r.office_phone), employmentType: r.employment_type,
+        employmentStatus: r.employment_status, joinedAt: s(r.joined_at), branch: s(r.branch), department: s(r.department), designation: s(r.designation), manager: s(r.manager), managerEmail: s(r.manager_email),
+      };
+    });
+  }
 
   // ---- assets -------------------------------------------------------------------------------------------------------
   async listAssets(a: RequestAuth, employeeId: string): Promise<AssetView[]> {
