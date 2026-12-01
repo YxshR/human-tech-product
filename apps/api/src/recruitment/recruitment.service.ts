@@ -189,7 +189,21 @@ export class RecruitmentService {
       (await c.query(`${CAND} WHERE ${where.join(' AND ')} ORDER BY c.updated_at DESC, c.id DESC LIMIT ${limit}`, params)).rows);
     const page = rows.slice(0, q.limit);
     const last = page[page.length - 1];
-    return { data: page.map((r) => this.candView(a, r)), nextCursor: rows.length > q.limit && last ? encodeCursor([last.updated_key as string, last.id as string]) : null };
+    const data = page.map((r) => this.candView(a, r));
+    if (q.withCustom && data.length) {
+      // Only fields the caller may see: a definition can require a permission to be visible.
+      const vals = await this.db.run(ctxOf(a), async (c) => (await c.query<{ entity_id: string; internal_key: string; value_json: unknown; visible_permission: string | null }>(
+        `SELECT v.entity_id, d.internal_key, v.value_json, d.visible_permission FROM custom_field_values v
+           JOIN custom_field_definitions d ON d.tenant_id=v.tenant_id AND d.id=v.definition_id
+          WHERE v.tenant_id=$1 AND v.entity_type='candidate' AND v.entity_id = ANY($2::uuid[]) AND d.active`, [a.tenantId, data.map((d) => d.id)])).rows);
+      const byId = new Map(data.map((d) => [d.id, d]));
+      for (const v of vals) {
+        if (v.visible_permission && !hasPermission(a, v.visible_permission as never)) continue;
+        const d = byId.get(v.entity_id);
+        if (d) (d.custom ??= {})[v.internal_key] = v.value_json;
+      }
+    }
+    return { data, nextCursor: rows.length > q.limit && last ? encodeCursor([last.updated_key as string, last.id as string]) : null };
   }
 
   async get(a: RequestAuth, id: string): Promise<CandidateView> {

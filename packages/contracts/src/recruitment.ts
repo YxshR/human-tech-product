@@ -80,6 +80,8 @@ export const candidateListQuery = z.object({
   mine: z.enum(['true']).optional(), callStatus: z.enum(CALL_STATUSES).optional(),
   /** My candidates: marked interested on a call, or already past first contact in the pipeline. */
   pipeline: z.enum(['true']).optional(),
+  /** Include custom-field values (the caller may see) for the extra columns of the calling sheet. */
+  withCustom: z.enum(['true']).optional(),
   cursor: z.string().max(512).optional(), limit: z.coerce.number().int().min(1).max(100).default(25),
 }).strict();
 
@@ -98,6 +100,7 @@ export type CandidateView = {
   totalExperienceMonths: number | null; relevantExperienceMonths: number | null; noticePeriodDays: number | null; availableFrom: string | null;
   stage: CandidateStage; nextFollowUpAt: string | null; closureReason: string | null; tags: string[]; convertedEmployeeId: string | null; archived: boolean; version: number;
   callStatus: CallStatus; lastCalledAt: string | null; updatedAt: string;
+  custom?: Record<string, unknown>;
   currentCtc?: string | null; expectedCtc?: string | null;
 };
 export type StageHistoryView = { id: string; fromStage: string | null; toStage: string; reason: string | null; actorUserId: string | null; changedAt: string };
@@ -111,6 +114,8 @@ export const scheduleInterview = z.object({
   roundName: text(80), scheduledAt: when, durationMinutes: z.number().int().min(5).max(600).default(60), mode: z.enum(INTERVIEW_MODES).default('video'),
   location: text(500).optional(), interviewer: text(200).optional(), jobRequirementId: uuid.optional(),
 }).strict();
+/** Scheduling from a list, where the candidate is picked in the form rather than taken from the address. */
+export const scheduleInterviewFor = scheduleInterview.extend({ candidateId: uuid });
 export const updateInterview = z.object({
   roundName: text(80).optional(), scheduledAt: when.optional(), durationMinutes: z.number().int().min(5).max(600).optional(), mode: z.enum(INTERVIEW_MODES).optional(),
   location: text(500).nullable().optional(), interviewer: text(200).nullable().optional(),

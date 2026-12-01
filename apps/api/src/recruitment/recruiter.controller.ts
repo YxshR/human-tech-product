@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Pu
 import type { Request } from 'express';
 import { RequirePermission } from '../auth/decorators';
 import { uuidParam } from '../common/params';
+import { scheduleInterviewFor } from '@humantech/contracts';
 import { RecruiterService } from './recruiter.service';
 
 @Controller()
@@ -16,6 +17,11 @@ export class RecruiterController {
   async interviews(@Req() req: Request, @Query() query: unknown) { return { data: await this.svc.listInterviews(req.auth!, query) }; }
   @Post('candidates/:id/interviews') @HttpCode(201) @RequirePermission('candidate.update')
   async schedule(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.scheduleInterview(req.auth!, id, body) }; }
+  @Post('interviews') @HttpCode(201) @RequirePermission('candidate.update')
+  async scheduleFor(@Req() req: Request, @Body() body: unknown) {
+    const { candidateId, ...rest } = scheduleInterviewFor.parse(body);
+    return { data: await this.svc.scheduleInterview(req.auth!, candidateId, rest) };
+  }
   @Patch('interviews/:id') @RequirePermission('candidate.update')
   async updateInterview(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.updateInterview(req.auth!, id, body) }; }
 

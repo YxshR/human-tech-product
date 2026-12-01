@@ -20,7 +20,7 @@ export const auditQuery = z.object({
 export type AuditView = { id: string; action: string; entityType: string; entityId: string | null; actorUserId: string | null; actorName: string | null; reason: string | null; before: unknown; after: unknown; requestId: string | null; source: string; createdAt: string };
 
 // ---- reports & exports ------------------------------------------------------------------------------------------------
-export const REPORT_KEYS = ['headcount', 'employees', 'attendance_summary', 'leave_balances', 'hiring_funnel', 'candidates'] as const;
+export const REPORT_KEYS = ['headcount', 'employees', 'attendance_summary', 'leave_balances', 'hiring_funnel', 'candidates', 'placements', 'recruiter_activity'] as const;
 export type ReportKey = (typeof REPORT_KEYS)[number];
 export const reportFilters = z.object({
   branchId: uuid.optional(), from: isoDate.optional(), to: isoDate.optional(), asOf: isoDate.optional(),
@@ -79,7 +79,10 @@ export type CustomFieldView = { id: string; entityType: string; internalKey: str
 // ---- saved views --------------------------------------------------------------------------------------------------------
 export const VIEW_ENTITIES: Record<string, { columns: string[]; filters: string[] }> = {
   employees: { columns: ['employeeNumber', 'name', 'workEmail', 'status', 'branch', 'department', 'joinedAt'], filters: ['status', 'branchId', 'q'] },
-  candidates: { columns: ['candidateCode', 'name', 'email', 'phone', 'stage', 'source', 'role', 'recruiter'], filters: ['stage', 'clientId', 'jobRequirementId', 'recruiterUserId', 'q'] },
+  candidates: {
+    columns: ['candidateCode', 'name', 'email', 'phone', 'stage', 'source', 'role', 'recruiter', 'callStatus', 'lastCalledAt', 'city', 'experience', 'noticePeriod', 'client', 'job', 'followUp', 'updatedAt'],
+    filters: ['stage', 'clientId', 'jobRequirementId', 'recruiterUserId', 'q', 'callStatus', 'mine'],
+  },
   leave_requests: { columns: ['employee', 'type', 'start', 'end', 'days', 'status'], filters: ['status', 'employeeId'] },
 };
 export const viewConfig = z.object({
@@ -87,6 +90,8 @@ export const viewConfig = z.object({
   filters: z.record(z.string().min(1).max(40), z.union([z.string().max(200), z.number(), z.boolean()])).optional(),
   sort: z.object({ key: z.string().min(1).max(40), direction: z.enum(['asc', 'desc']) }).strict().optional(),
 }).strict();
+/** A custom field shown as a column of a candidate or employee list. */
+export const CUSTOM_COLUMN_RE = /^cf:[a-z][a-z0-9_]{1,40}$/;
 export const createView = z.object({ entityType: z.enum(Object.keys(VIEW_ENTITIES) as [string, ...string[]]), name: t(60), config: viewConfig, shared: z.boolean().default(false) }).strict();
 export const updateView = z.object({ name: t(60).optional(), config: viewConfig.optional(), shared: z.boolean().optional() }).strict().refine((v) => Object.keys(v).length > 0, 'nothing to update');
 export type ViewView = { id: string; entityType: string; name: string; config: z.infer<typeof viewConfig>; shared: boolean; mine: boolean };

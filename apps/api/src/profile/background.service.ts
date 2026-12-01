@@ -8,6 +8,7 @@ import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
 import { ApiError, notFound } from '../common/errors';
 import { employeeFor } from '../common/employee-access';
+import { notify } from '../common/notify';
 
 const ctxOf = (a: RequestAuth, reason?: string) => ({ tenantId: a.tenantId, userId: a.userId, reason });
 type Row = Record<string, unknown>;
@@ -58,6 +59,10 @@ export class BackgroundService {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
         [a.tenantId, employeeId, b.assetType, b.description ?? null, b.serialNumber ?? null, b.issuedOn, b.conditionOnIssue ?? null, a.userId])).rows[0]!;
       await this.audit.record(c, a, 'asset.issue', 'employee_assets', r.id, null, { employeeId, assetType: b.assetType });
+      if (e.user_id && e.user_id !== a.userId) {
+        await notify(c, { tenantId: a.tenantId, userIds: [e.user_id], eventKey: 'asset.issued', title: `Please confirm you received: ${b.assetType.replace(/_/g, ' ')}`,
+          body: 'Open your profile, check the details and confirm receipt.', data: { assetId: r.id }, dedupeKey: `asset-issued:${r.id}` });
+      }
       return assetView((await c.query(`${ASSET} WHERE tenant_id=$1 AND id=$2`, [a.tenantId, r.id])).rows[0]!);
     });
   }

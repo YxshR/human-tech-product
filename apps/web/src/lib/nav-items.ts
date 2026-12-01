@@ -12,6 +12,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: '/attendance', label: 'Attendance', icon: 'clock', any: ['attendance.checkin_own', 'attendance.read_own', 'attendance.read', 'attendance.mark'], hint: 'Check in, corrections, team' },
     { href: '/payslips', label: 'My payslips', icon: 'receipt', any: ['payslip.read_own'], hint: 'View and download payslips' },
     { href: '/notifications', label: 'Notifications', icon: 'bell', any: ['profile.read_own'], hint: 'Updates and preferences' },
+    { href: '/tasks', label: 'My tasks', icon: 'listCheck', any: ['task.manage_own'], hint: 'To-dos, follow-ups and interviews' },
   ] },
   { title: 'People', items: [
     { href: '/employees', label: 'Employees', icon: 'users', any: ['employee.read'], hint: 'Directory and records' },
@@ -46,15 +47,33 @@ export const QUICK_ACTIONS: QuickAction[] = [
   { href: '/leave', label: 'Apply for leave', icon: 'calendar', any: ['leave.request'], hint: 'Request time off' },
   { href: '/attendance', label: 'Check in / out', icon: 'clock', any: ['attendance.checkin_own'], hint: 'Record today\'s attendance' },
   { href: '/payroll', label: 'Open payroll', icon: 'rupee', any: ['payroll.read'], hint: 'Pay runs and approvals' },
-  { href: '/recruitment', label: 'Candidates', icon: 'briefcase', any: ['candidate.read'], hint: 'Track people you are hiring' },
+  { href: '/recruitment?tab=calling', label: 'Daily calling', icon: 'phone', any: ['candidate.read'], hint: 'Call candidates and log how it went' },
+  { href: '/tasks', label: 'My tasks', icon: 'listCheck', any: ['task.manage_own'], hint: 'Your to-dos, follow-ups and interviews' },
   { href: '/imports', label: 'Import people', icon: 'upload', any: ['import.create'], hint: 'Bring in a list from a CSV file' },
   { href: '/payslips', label: 'My payslips', icon: 'receipt', any: ['payslip.read_own'], hint: 'View and download payslips' },
   { href: '/reports', label: 'Reports', icon: 'chart', any: ['report.read'], hint: 'Headcount, attendance, exports' },
 ];
 
+/**
+ * A recruiter's menu: the seven places their day is spent. Profile, payslips and settings live in the account menu.
+ * Used for people who work candidates but do not run the company's people records (no employee.read).
+ */
+export const RECRUITER_NAV: NavGroup[] = [
+  { title: 'Recruiter', items: [
+    { href: '/dashboard', label: 'Dashboard', icon: 'home', any: [], hint: 'Closures, targets and earnings' },
+    { href: '/recruitment', label: 'Workspace', icon: 'briefcase', any: ['candidate.read'], hint: 'JDs, calling, pipeline, interviews, placements' },
+    { href: '/reports', label: 'Reports', icon: 'chart', any: ['report.read', 'candidate.read'], hint: 'Your activity, placements and exports' },
+    { href: '/leave', label: 'Leave', icon: 'calendar', any: ['leave.request', 'leave.read_own'], hint: 'Apply, balances and approvals' },
+    { href: '/attendance', label: 'Attendance', icon: 'clock', any: ['attendance.checkin_own', 'attendance.read_own'], hint: 'Check in and your days' },
+    { href: '/notifications', label: 'Notifications', icon: 'bell', any: ['profile.read_own'], hint: 'Updates and preferences' },
+    { href: '/tasks', label: 'My tasks', icon: 'listCheck', any: ['task.manage_own', 'candidate.read'], hint: 'To-dos, follow-ups and interviews' },
+  ] },
+];
+export const isRecruiterShaped = (perms: string[]): boolean => perms.includes('candidate.create') && !perms.includes('employee.read');
+
 export function visibleGroups(perms: string[]): NavGroup[] {
   const have = new Set(perms);
-  return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.any.length === 0 || i.any.some((p) => have.has(p))) })).filter((g) => g.items.length > 0);
+  return (isRecruiterShaped(perms) ? RECRUITER_NAV : NAV_GROUPS).map((g) => ({ ...g, items: g.items.filter((i) => i.any.length === 0 || i.any.some((p) => have.has(p))) })).filter((g) => g.items.length > 0);
 }
 export function visibleActions(perms: string[]): QuickAction[] {
   const have = new Set(perms);

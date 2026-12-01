@@ -1,10 +1,12 @@
-import { ACTIVITY_TYPES, CANDIDATE_STAGES, EMPLOYMENT_TYPES, type ActivityView, type BranchView, type CandidateView, type StageHistoryView } from '@humantech/contracts';
+import { ACTIVITY_TYPES, CANDIDATE_STAGES, EMPLOYMENT_TYPES, INTERVIEW_OUTCOMES, type ActivityView, type BranchView, type CandidateView, type InterviewView, type JobView, type StageHistoryView } from '@humantech/contracts';
+import { CallStatusSelect, CALL_LABEL } from '@/components/call-status';
+import { interviewFields } from '../../interview-fields';
 import { CustomTab } from '../../../employees/[id]/custom-tab';
 import { can, load, loadOr404, options, today, type PageProps } from '@/lib/data';
-import { Avatar, ActionButton, ActionForm, Card, KV, Page, Pill, Table, Tabs, dash, fmtDateTime, humanize, inr, NoAccess } from '@/components/ui';
+import { Avatar, ActionButton, ActionForm, Card, Details, Empty, KV, Page, Pill, Table, Tabs, dash, fmtDateTime, humanize, inr, NoAccess } from '@/components/ui';
 
 export const metadata = { title: 'Candidate' };
-const TABS: Array<[string, string]> = [['overview', 'Overview'], ['activity', 'Activity'], ['history', 'Stage history'], ['custom', 'Custom fields']];
+const TABS: Array<[string, string]> = [['overview', 'Overview'], ['interviews', 'Interviews'], ['activity', 'Calls & notes'], ['history', 'Stage history'], ['custom', 'Custom fields']];
 
 export default async function CandidatePage({ params, searchParams }: PageProps<{ id: string }>) {
   const { id } = await params; const sp = await searchParams;
@@ -13,10 +15,11 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
   const base = `/recruitment/candidates/${id}`; const back = `${base}?tab=${tab}`;
   return (
     <Page title={`${c.firstName} ${c.lastName ?? ''}`.trim()} sub={`${c.candidateCode}${c.roleTitle ? ` · ${c.roleTitle}` : ''}`} sp={sp}
-      back={{ href: '/recruitment', label: 'Candidates' }} lead={<Avatar name={`${c.firstName} ${c.lastName ?? ''}`} size="lg" />}
-      actions={<Pill tone={c.archived ? 'bad' : 'info'}>{c.archived ? 'Archived' : humanize(c.stage)}</Pill>}>
+      back={{ href: '/recruitment?tab=calling', label: 'Workspace' }} lead={<Avatar name={`${c.firstName} ${c.lastName ?? ''}`} size="lg" />}
+      actions={<div className="row">{!c.archived && (await can('candidate.update')) && <CallStatusSelect candidateId={c.id} value={c.callStatus} back={back} label={c.firstName} />}<Pill tone={c.archived ? 'bad' : 'info'}>{c.archived ? 'Archived' : humanize(c.stage)}</Pill></div>}>
       <Tabs base={base} current={tab} items={TABS} />
       {tab === 'overview' && <Overview c={c} back={back} />}
+      {tab === 'interviews' && <Interviews c={c} back={back} />}
       {tab === 'activity' && <Activity c={c} back={back} />}
       {tab === 'history' && <History c={c} />}
       {tab === 'custom' && <CustomTab kind="candidates" id={id} back={back} />}
@@ -27,6 +30,7 @@ export default async function CandidatePage({ params, searchParams }: PageProps<
 async function Overview({ c, back }: { c: CandidateView; back: string }) {
   const [update, stage, salary, convert] = await Promise.all([can('candidate.update'), can('candidate.change_stage'), can('candidate.read_salary'), can('candidate.convert')]);
   const branches = convert ? ((await load<BranchView[]>('/branches')) ?? []) : [];
+  const job = c.jobRequirementId ? await load<JobView>(`/job-requirements/${c.jobRequirementId}`) : null;
   const p = `/candidates/${c.id}`;
   return (
     <>
@@ -34,6 +38,8 @@ async function Overview({ c, back }: { c: CandidateView; back: string }) {
         <KV items={[
           ['Email', dash(c.email)], ['Phone', dash(c.phone)], ['City', dash(c.city)], ['Source', dash(c.source)],
           ['Experience', c.totalExperienceMonths === null ? '—' : `${Math.floor(c.totalExperienceMonths / 12)}y ${c.totalExperienceMonths % 12}m`], ['Notice period', c.noticePeriodDays === null ? '—' : `${c.noticePeriodDays} days`],
+          ['Last call', c.lastCalledAt ? `${CALL_LABEL[c.callStatus]}, ${fmtDateTime(c.lastCalledAt)}` : 'Not called yet'],
+          ['Job description', job ? <a key="j" href={`/recruitment/jobs/${job.id}`}>{job.title}</a> : '—'],
           ['Next follow-up', c.nextFollowUpAt ? fmtDateTime(c.nextFollowUpAt) : '—'], ['Tags', c.tags.join(', ') || '—'],
           ...(c.currentCtc !== undefined ? [['Current CTC (yearly)', c.currentCtc ? inr(c.currentCtc) : '—'] as [string, string], ['Expected CTC (yearly)', c.expectedCtc ? inr(c.expectedCtc) : '—'] as [string, string]] : []),
           ...(c.closureReason ? [['Closed because', c.closureReason] as [string, string]] : []),
@@ -43,10 +49,12 @@ async function Overview({ c, back }: { c: CandidateView; back: string }) {
       {stage && !c.archived && !c.convertedEmployeeId && (
         <Card title="Move to a stage">
           <ActionForm path={`${p}/stage`} back={back} ok="Stage changed" button="Move" fields={[
-            { name: 's:stage', label: 'Stage', kind: 'select', required: true, value: c.stage, options: CANDIDATE_STAGES.filter((s) => s !== 'joined').map((s) => [s, humanize(s)]) },
-            { name: 's:reason', label: 'Reason (needed for rejected / withdrawn)' },
+            { name: 's:stage', label: 'Stage', kind: 'select', required: true, value: c.stage, options: CANDIDATE_STAGES.filter((s) => s !== 'joined' || (c.clientId && c.stage === 'selected_offer')).map((s) => [s, s === 'joined' ? 'Joined the client' : humanize(s)]) },
+            { name: 's:reason', label: 'Reason', hint: 'Needed for rejected, withdrawn, on hold, or moving back a step.' },
           ]} />
-          <p className="muted">Candidates become &ldquo;joined&rdquo; by converting them to employees.</p>
+          <p className="muted">{c.clientId
+            ? 'When a selected candidate starts work at the client, move them to “Joined the client”. That counts as your closure for the month.'
+            : 'A candidate hired into your own company joins by being converted to an employee below.'}</p>
         </Card>
       )}
       {update && !c.archived && (
@@ -76,6 +84,39 @@ async function Overview({ c, back }: { c: CandidateView; back: string }) {
       {update && !c.convertedEmployeeId && (
         <Card title={c.archived ? 'Restore' : 'Archive'}>
           <ActionButton path={`${p}/${c.archived ? 'restore' : 'archive'}`} back={back} ok={c.archived ? 'Candidate restored' : 'Candidate archived'} button={c.archived ? 'Restore candidate' : 'Archive candidate'} tone={c.archived ? undefined : 'danger'} />
+        </Card>
+      )}
+    </>
+  );
+}
+
+async function Interviews({ c, back }: { c: CandidateView; back: string }) {
+  const rows = await load<InterviewView[]>('/interviews', { candidateId: c.id });
+  if (rows === null) return <NoAccess what="interviews" />;
+  const update = await can('candidate.update');
+  const closed = c.archived || ['joined', 'rejected', 'withdrawn'].includes(c.stage);
+  return (
+    <>
+      <Card wide desc="Times are India time.">
+        <Table rows={rows} cols={[
+          { h: 'When', c: (i) => fmtDateTime(i.scheduledAt) }, { h: 'Round', c: (i) => i.roundName },
+          { h: 'Where', c: (i) => <>{humanize(i.mode)}{i.location ? <> · {/^https?:\/\//.test(i.location) ? <a href={i.location} target="_blank" rel="noreferrer noopener">join link</a> : i.location}</> : null}</> },
+          { h: 'Interviewer', c: (i) => i.interviewer ?? '—' },
+          { h: 'Result', c: (i) => <div className="stack"><Pill tone={i.outcome === 'selected' ? 'ok' : i.outcome === 'rejected' ? 'bad' : undefined}>{i.outcome ? humanize(i.outcome) : humanize(i.status)}</Pill>{i.feedback && <span className="muted">{i.feedback}</span>}</div> },
+          { h: '', c: (i) => update && i.status === 'scheduled' && (
+            <Details summary="Record result">
+              <ActionForm method="PATCH" path={`/interviews/${i.id}`} back={back} ok="Interview updated" button="Save" fields={[
+                { name: 's:status', label: 'What happened', kind: 'select', required: true, value: 'completed', options: [['completed', 'It took place'], ['no_show', 'Candidate did not turn up'], ['cancelled', 'Cancelled']] },
+                { name: 'z:outcome', label: 'Result', kind: 'select', options: INTERVIEW_OUTCOMES.map((o) => [o, humanize(o)]), hint: 'Only when it took place.' },
+                { name: 's:feedback', label: 'Feedback', kind: 'textarea' },
+              ]} />
+            </Details>
+          ) },
+        ]} empty={<Empty icon="calendar" title="No interviews yet">{update && !closed ? 'Schedule the first one below.' : ''}</Empty>} />
+      </Card>
+      {update && !closed && (
+        <Card title="Schedule an interview" desc="If the candidate is earlier in the pipeline they move to the Interview stage.">
+          <ActionForm path={`/candidates/${c.id}/interviews`} back={back} ok="Interview scheduled" button="Schedule" fields={interviewFields()} />
         </Card>
       )}
     </>

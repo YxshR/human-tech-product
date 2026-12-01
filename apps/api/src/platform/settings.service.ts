@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { authorizeOnEmployee, hasPermission } from '@humantech/authz';
 import {
-  BillingView, CustomFieldView, CustomValueType, PRIVACY_TRANSITIONS, PrivacyRequestView, RetentionView, VIEW_ENTITIES, ViewView,
+  BillingView, CUSTOM_COLUMN_RE, CustomFieldView, CustomValueType, PRIVACY_TRANSITIONS, PrivacyRequestView, RetentionView, VIEW_ENTITIES, ViewView,
   createCustomField, createPrivacyRequest, createView, setCustomValues, setRetention, updateCustomField, updatePrivacyRequest, updateView,
 } from '@humantech/contracts';
 import { Database } from '../db';
@@ -132,7 +132,7 @@ export class SettingsService {
   private checkViewConfig(entity: string, cfg: ViewView['config']): void {
     const spec = VIEW_ENTITIES[entity];
     if (!spec) throw bad('entityType', 'unknown list');
-    for (const col of cfg.columns ?? []) if (!spec.columns.includes(col)) throw bad('config.columns', `unknown column "${col}"`);
+    for (const col of cfg.columns ?? []) if (!spec.columns.includes(col) && !(entity !== 'leave_requests' && CUSTOM_COLUMN_RE.test(col))) throw bad('config.columns', `unknown column "${col}"`);
     for (const f of Object.keys(cfg.filters ?? {})) if (!spec.filters.includes(f)) throw bad('config.filters', `unknown filter "${f}"`);
     if (cfg.sort && !spec.columns.includes(cfg.sort.key)) throw bad('config.sort', `cannot sort by "${cfg.sort.key}"`);
   }
