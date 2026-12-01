@@ -59,6 +59,14 @@ describe('personal details & emergency contacts', () => {
     expect((await hr('delete', `/employees/${e1}/emergency-contacts/${first.body.data.id}`)).status).toBe(204);
     expect((await hr('delete', `/employees/${e1}/emergency-contacts/${first.body.data.id}`)).status).toBe(404);
   });
+  it('an employee keeps their own emergency contacts, and only their own', async () => {
+    const mine = await call('post', 'ex-e2', X, `/employees/${e2}/emergency-contacts`, { name: 'Ravi', relationship: 'Father', phone: '+91 98765 11111' });
+    expect(mine.status).toBe(201);
+    expect([403, 404]).toContain((await call('post', 'ex-e2', X, `/employees/${e1}/emergency-contacts`, { name: 'x', relationship: 'Friend', phone: '+91 98765 22222' })).status);
+    const e1Contacts = (await hr('get', `/employees/${e1}/emergency-contacts`)).body.data;
+    expect([403, 404]).toContain((await call('delete', 'ex-e2', X, `/employees/${e1}/emergency-contacts/${e1Contacts[0].id}`)).status);
+    expect((await call('delete', 'ex-e2', X, `/employees/${e2}/emergency-contacts/${mine.body.data.id}`)).status).toBe(204);
+  });
 });
 
 describe('statutory identifiers', () => {

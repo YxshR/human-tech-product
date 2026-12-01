@@ -1,7 +1,7 @@
 import type { BankView, DocumentView, EmergencyContactView, EmployeeView, PersonalView, ProfessionalView, ProfileChangeView } from '@humantech/contracts';
 import { MARITAL } from '@humantech/contracts';
 import { can, load, myself, type PageProps } from '@/lib/data';
-import { ActionButton, ActionForm, Callout, Card, Empty, KV, NoAccess, Page, Pill, Table, Tabs, dash, fmtDate, fmtDateTime, humanize } from '@/components/ui';
+import { ActionButton, ActionForm, Callout, Card, Details, Empty, KV, NoAccess, Page, Pill, Table, Tabs, dash, fmtDate, fmtDateTime, humanize } from '@/components/ui';
 import { AssetsCard, DocumentUpload, EducationCard, EmploymentCard, OwnDocumentsCard, ProfilePhoto } from '@/components/profile-sections';
 
 export const metadata = { title: 'Profile' };
@@ -33,7 +33,7 @@ export default async function Me({ searchParams }: PageProps) {
     <Page title="Profile" sub="Your details in this company. Some you can add yourself; for the rest, send HR a change request and they update your record." sp={sp}
       lead={<ProfilePhoto employeeId={id} name={name} docs={docs} />}>
       <Tabs base="/me" current={tab} items={TABS} />
-      {tab === 'personal' && <Personal id={id} back={back} docs={docs} canUpload={upload} name={name} />}
+      {tab === 'personal' && <Personal id={id} back={back} docs={docs} canUpload={upload} name={name} editable={background} />}
       {tab === 'professional' && <Professional p={pro} />}
       {tab === 'assets' && <AssetsCard employeeId={id} back={back} self />}
       {tab === 'education' && <EducationCard employeeId={id} back={back} editable={background} docs={docs} canUpload={upload} />}
@@ -45,7 +45,7 @@ export default async function Me({ searchParams }: PageProps) {
   );
 }
 
-async function Personal({ id, back, docs, canUpload, name }: { id: string; back: string; docs: DocumentView[] | null; canUpload: boolean; name: string }) {
+async function Personal({ id, back, docs, canUpload, name, editable }: { id: string; back: string; docs: DocumentView[] | null; canUpload: boolean; name: string; editable: boolean }) {
   const [p, contacts, mine, e] = await Promise.all([
     load<PersonalView>(`/employees/${id}/personal`), load<EmergencyContactView[]>(`/employees/${id}/emergency-contacts`), load<ProfileChangeView[]>('/profile-changes'),
     load<EmployeeView>(`/employees/${id}`),
@@ -62,8 +62,23 @@ async function Personal({ id, back, docs, canUpload, name }: { id: string; back:
           ['Current address', addr(p.currentAddress)], ['Permanent address', addr(p.permanentAddress)],
         ]} />
       </Card>
-      <Card title="Emergency contacts" desc="Who the company calls if something happens to you at work. HR keeps this list: ask them to add or change someone." wide>
-        {contacts === null ? <NoAccess what="this section" /> : <Table rows={contacts} cols={[{ h: 'Name', c: (c) => c.name }, { h: 'Relationship', c: (c) => c.relationship }, { h: 'Phone', c: (c) => c.phone }]} empty={<Empty icon="phone" title="No emergency contact yet">Ask HR to add one: a family member or friend who can be reached quickly.</Empty>} />}
+      <Card title="Emergency contacts" desc={editable ? 'Who the company calls if something happens to you at work. Keep at least one, and up to five.' : 'Who the company calls if something happens to you at work. HR keeps this list: ask them to add or change someone.'} wide>
+        {contacts === null ? <NoAccess what="this section" /> : (
+          <>
+            <Table rows={contacts} cols={[
+              { h: 'Name', c: (c) => c.name }, { h: 'Relationship', c: (c) => c.relationship }, { h: 'Phone', c: (c) => c.phone },
+              { h: '', c: (c) => editable && <ActionButton method="DELETE" path={`/employees/${id}/emergency-contacts/${c.id}`} back={back} ok="Contact removed" button="Remove" tone="danger" confirm={`Remove ${c.name} as your emergency contact?`} /> },
+            ]} empty={<Empty icon="phone" title="No emergency contact yet">{editable ? 'Add a family member or friend who can be reached quickly.' : 'Ask HR to add one: a family member or friend who can be reached quickly.'}</Empty>} />
+            {editable && contacts.length < 5 && (
+              <Details summary="Add an emergency contact">
+                <ActionForm cols path={`/employees/${id}/emergency-contacts`} back={back} ok="Contact added" button="Add contact" fields={[
+                  { name: 's:name', label: 'Name', required: true }, { name: 's:relationship', label: 'Relationship', required: true, placeholder: 'e.g. Father, Spouse, Friend' },
+                  { name: 's:phone', label: 'Phone', kind: 'tel', required: true },
+                ]} />
+              </Details>
+            )}
+          </>
+        )}
       </Card>
       {canUpload && (
         <Card title={hasPhoto ? 'Change your photo' : 'Add your photo'} desc="A clear, recent photo of your face. It appears on your profile.">
