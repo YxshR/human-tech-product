@@ -24,6 +24,12 @@ export const activateLogin = z.object({ email, code: loginCode, password: newPas
 export const changePassword = z.object({ currentPassword: z.string().min(1).max(128), newPassword: newPassword }).strict()
   .refine((v) => v.currentPassword !== v.newPassword, { message: 'choose a password different from the current one', path: ['newPassword'] });
 export const passwordLogin = z.object({ email, password: z.string().min(1).max(128) }).strict();
+/** Two-step sign-in: a 6-digit code from an authenticator app. */
+export const twoStepCode = z.object({ code: z.string().trim().regex(/^\d{6}$/, 'enter the 6-digit code from your authenticator app') }).strict();
+/** Starting it: a password account confirms its password, so a session left open cannot add a second factor for itself. */
+export const twoStepSetup = z.object({ currentPassword: z.string().min(1).max(128).optional() }).strict();
+export type TwoStepStatus = { enabled: boolean; pending: { secret: string; uri: string } | null };
+export type TwoStepProof = { token: string; expiresIn: number };
 export type LoginCodeIssued = { invitationId: string; employeeId: string; email: string; code: string; expiresAt: string; roleKeys: string[] };
 export const acceptInvitation = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'invalid invitation token') }).strict();
 export const setUserRoles = z.object({ roleKeys: z.array(roleKey).max(10) }).strict();

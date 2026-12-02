@@ -13,6 +13,12 @@ export async function getTenantId(): Promise<string | undefined> {
 }
 export const sessionCookie = (token: string, maxAgeSec: number) => ({ name: SESSION_COOKIE, value: token, ...base(), maxAge: maxAgeSec });
 export const tenantCookie = (id: string) => ({ name: TENANT_COOKIE, value: id, ...base(), maxAge: 60 * 60 * 24 * 30 });
+/** Proof of a passed two-step check (see the API's TwoStepController). Sent to the API as X-MFA-Proof; never to the browser's scripts. */
+export const MFA_COOKIE = 'ht_mfa';
+export const mfaCookie = (proof: string, maxAgeSec: number) => ({ name: MFA_COOKIE, value: proof, ...base(), maxAge: maxAgeSec });
+export async function getMfaProof(): Promise<string | undefined> {
+  return (await cookies()).get(MFA_COOKIE)?.value;
+}
 export const REFRESH_COOKIE = 'ht_refresh';
 /** Only sent to /auth/* routes, never to pages or the API. */
 export const refreshCookie = (token: string) => ({ name: REFRESH_COOKIE, value: token, ...base(), path: '/auth', maxAge: 60 * 60 * 24 * 30 });

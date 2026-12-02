@@ -3,7 +3,7 @@ import { baseUrl } from '@/lib/config';
 import { devLoginEnabled, isDevAccount } from '@/lib/dev-login';
 import { authCall } from '@/lib/password-login';
 import { safeReturnTo } from '@/lib/pkce';
-import { AUTH_MSG_COOKIE, REFRESH_COOKIE, TENANT_COOKIE, authMsgCookie, sessionCookie } from '@/lib/session';
+import { AUTH_MSG_COOKIE, MFA_COOKIE, REFRESH_COOKIE, TENANT_COOKIE, authMsgCookie, sessionCookie } from '@/lib/session';
 
 /** Sign in with e-mail + password. The password goes straight to the API, which checks it; this app never keeps it. */
 export async function POST(req: NextRequest) {
@@ -24,7 +24,8 @@ export async function POST(req: NextRequest) {
   if (!a.ok || !a.token) return back(a.message);
   const res = NextResponse.redirect(new URL(returnTo, base), 303);
   res.cookies.set(sessionCookie(a.token, a.expiresIn ?? 3600));
-  res.cookies.delete(TENANT_COOKIE);                       // pick the company afresh for this account
+  res.cookies.delete(TENANT_COOKIE);
+  res.cookies.delete(MFA_COOKIE);                       // pick the company afresh for this account
   res.cookies.delete({ name: REFRESH_COOKIE, path: '/auth' });
   res.cookies.delete(AUTH_MSG_COOKIE);
   return res;

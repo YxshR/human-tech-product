@@ -7,6 +7,7 @@ import { ApiError, forbidden, notFound, unauthenticated } from '../common/errors
 import { NO_TENANT_KEY, PERMISSION_KEY, PUBLIC_KEY } from './decorators';
 import { RequestAuth } from './auth-context';
 import { TOKEN_VERIFIER, TokenVerifier, VerifiedToken } from './verifier';
+import { LOCAL_AUTH, LocalAuth } from './local-auth';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -16,6 +17,7 @@ export class AuthGuard implements CanActivate {
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(Database) private readonly db: Database,
     @Inject(TOKEN_VERIFIER) private readonly verifier: TokenVerifier,
+    @Inject(LOCAL_AUTH) private readonly local: LocalAuth,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -32,6 +34,9 @@ export class AuthGuard implements CanActivate {
     } catch {
       throw unauthenticated('Invalid or expired token');
     }
+    // A passed two-step check (see TwoStepController) makes this session multi-factor, for this identity only.
+    const proof = req.header('x-mfa-proof');
+    if (!token.mfa && proof && await this.local.checkMfaProof(proof, token.subject)) token = { ...token, mfa: true };
 
     const userId = await this.resolveUser(token);
     const noTenant = this.reflector.getAllAndOverride<boolean>(NO_TENANT_KEY, targets);
@@ -49,7 +54,8 @@ export class AuthGuard implements CanActivate {
       }
       auth = await this.loadTenantContext(tenantHeader.toLowerCase(), userId, token, req.requestId);
     }
-    req.auth = auth;
+    req.auth = { ...auth, subject: token.subject, issuedAt: token.issuedAt };
+    auth = req.auth;
 
     const required = this.reflector.getAllAndOverride<PermissionKey[] | undefined>(PERMISSION_KEY, targets);
     if (required) {

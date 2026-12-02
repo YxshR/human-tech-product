@@ -1,4 +1,4 @@
-import { type KeyObject, createHash, createPrivateKey, createPublicKey, hkdfSync, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
+import { type KeyObject, createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, hkdfSync, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { SignJWT, decodeJwt, jwtVerify, type JWK } from 'jose';
 import { TokenVerifier, VerifiedToken } from './verifier';
 
@@ -12,6 +12,8 @@ import { TokenVerifier, VerifiedToken } from './verifier';
  */
 export const LOCAL_AUTH = Symbol('LOCAL_AUTH');
 export const SESSION_SECONDS = 8 * 3600;
+/** How long a passed two-step check counts as a second factor for the session it was made in. */
+export const MFA_PROOF_SECONDS = 4 * 3600;
 
 // ---- passwords --------------------------------------------------------------------------------------------------
 const N = 32768, R = 8, P = 1, KEYLEN = 32;
@@ -60,22 +62,27 @@ function derivedKey(secret: string): KeyObject {
 }
 
 export class LocalAuth {
-  private constructor(readonly issuer: string, private readonly audience: string, private readonly keys: { alg: 'RS256' | 'EdDSA'; priv: KeyObject; pub: KeyObject; kid: string } | null) {}
+  private constructor(
+    readonly issuer: string, private readonly audience: string,
+    private readonly keys: { alg: 'RS256' | 'EdDSA'; priv: KeyObject; pub: KeyObject; kid: string; seal: Buffer } | null,
+  ) {}
 
   static async create(issuer: string, audience: string, o: LocalAuthOptions = {}): Promise<LocalAuth> {
     if (o.enabled === false || (!o.privateJwk && !o.secret)) return new LocalAuth(issuer, audience, null);
-    let priv: KeyObject; let alg: 'RS256' | 'EdDSA';
+    let priv: KeyObject; let alg: 'RS256' | 'EdDSA'; let root: string;
     if (o.privateJwk) {
       let jwk: JWK;
       try { jwk = JSON.parse(o.privateJwk) as JWK; } catch { throw new Error('Invalid configuration: LOCAL_AUTH_PRIVATE_KEY must be the JSON of an RSA private key (JWK)'); }
       if (jwk.kty !== 'RSA' || !jwk.d) throw new Error('Invalid configuration: LOCAL_AUTH_PRIVATE_KEY must be an RSA private key (JWK)');
-      priv = createPrivateKey({ key: jwk as never, format: 'jwk' }); alg = 'RS256';
+      priv = createPrivateKey({ key: jwk as never, format: 'jwk' }); alg = 'RS256'; root = String(jwk.d);
     } else {
-      priv = derivedKey(o.secret!); alg = 'EdDSA';
+      priv = derivedKey(o.secret!); alg = 'EdDSA'; root = o.secret!;
     }
+    // Its own label again: the key that encrypts two-step secrets is unrelated to the signing key.
+    const seal = Buffer.from(hkdfSync('sha256', root, 'humantech', 'two-step-secret-sealing-key-v1', 32));
     const pub = createPublicKey(priv);
     const kid = createHash('sha256').update(pub.export({ type: 'spki', format: 'der' })).digest('base64url').slice(0, 16);
-    return new LocalAuth(issuer, audience, { alg, priv, pub, kid });
+    return new LocalAuth(issuer, audience, { alg, priv, pub, kid, seal });
   }
 
   get enabled(): boolean { return this.keys !== null; }
@@ -86,6 +93,44 @@ export class LocalAuth {
       .setProtectedHeader({ alg: this.keys.alg, kid: this.keys.kid }).setIssuer(this.issuer).setAudience(this.audience)
       .setSubject(u.subject).setIssuedAt().setExpirationTime(`${SESSION_SECONDS}s`).sign(this.keys.priv);
     return { token, expiresIn: SESSION_SECONDS };
+  }
+
+  // ---- two-step sign-in --------------------------------------------------------------------------------------------
+  /** Encrypts a two-step secret for storage (AES-256-GCM, bound to the user it belongs to). */
+  sealSecret(userId: string, secret: string): string {
+    if (!this.keys) throw new Error('two-step sign-in is not configured');
+    const iv = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', this.keys.seal, iv); c.setAAD(Buffer.from(userId));
+    const body = Buffer.concat([c.update(secret, 'utf8'), c.final()]);
+    return `v1.${iv.toString('base64url')}.${body.toString('base64url')}.${c.getAuthTag().toString('base64url')}`;
+  }
+  openSecret(userId: string, sealed: string): string {
+    if (!this.keys) throw new Error('two-step sign-in is not configured');
+    const [v, iv, body, tag] = sealed.split('.');
+    if (v !== 'v1' || !iv || !body || !tag) throw new Error('unreadable two-step secret');
+    const d = createDecipheriv('aes-256-gcm', this.keys.seal, Buffer.from(iv, 'base64url')); d.setAAD(Buffer.from(userId));
+    d.setAuthTag(Buffer.from(tag, 'base64url'));
+    return Buffer.concat([d.update(Buffer.from(body, 'base64url')), d.final()]).toString('utf8');
+  }
+
+  /**
+   * A short-lived proof that whoever holds this session just typed a right two-step code. It is signed with our key
+   * for its own audience, so it can never be used as a session, and it names the identity it was made for, so it is
+   * worth nothing with anyone else's session.
+   */
+  async mfaProof(subject: string): Promise<{ token: string; expiresIn: number }> {
+    if (!this.keys) throw new Error('two-step sign-in is not configured');
+    const token = await new SignJWT({ amr: ['otp'] })
+      .setProtectedHeader({ alg: this.keys.alg, kid: this.keys.kid }).setIssuer(this.issuer).setAudience(`${this.audience}:mfa`)
+      .setSubject(subject).setIssuedAt().setExpirationTime(`${MFA_PROOF_SECONDS}s`).sign(this.keys.priv);
+    return { token, expiresIn: MFA_PROOF_SECONDS };
+  }
+  async checkMfaProof(proof: string, subject: string): Promise<boolean> {
+    if (!this.keys) return false;
+    try {
+      const { payload } = await jwtVerify(proof, this.keys.pub, { issuer: this.issuer, audience: `${this.audience}:mfa`, algorithms: [this.keys.alg], clockTolerance: 5 });
+      return payload.sub === subject;
+    } catch { return false; }
   }
 
   /** Tokens we issued are checked against our key; every other token goes to the identity provider's verifier. */
@@ -101,7 +146,7 @@ export class LocalAuth {
         const email = typeof payload.email === 'string' ? payload.email : '';
         if (!payload.sub || !payload.sub.startsWith('local:') || !email) throw new Error('not a password session');
         // A password alone is one factor: these sessions never count as multi-factor.
-        return { subject: payload.sub, email, emailVerified: false, name: typeof payload.name === 'string' && payload.name ? payload.name : email, mfa: false };
+        return { subject: payload.sub, email, emailVerified: false, name: typeof payload.name === 'string' && payload.name ? payload.name : email, mfa: false, issuedAt: payload.iat };
       },
     };
   }

@@ -1,6 +1,8 @@
 'use server';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { api, ApiFailure } from './api';
+import { MFA_COOKIE, mfaCookie } from './session';
 import { FormError, buildBody, safeApiPath, safePath, withParam } from './form-body';
 
 /**
@@ -17,15 +19,24 @@ export async function submit(fd: FormData): Promise<void> {
   if (!path || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) redirect(withParam(back, 'error', 'This action is not available.'));
   let dest = withParam(back, 'ok', ok);
   try {
-    const res = await api<{ data?: { id?: string } } | null>(path, { method, body: method === 'DELETE' ? undefined : buildBody(fd.entries()) });
+    const res = await api<{ data?: { id?: string; token?: string; expiresIn?: number } } | null>(path, { method, body: method === 'DELETE' ? undefined : buildBody(fd.entries()) });
+    // A right two-step code: keep the proof for this browser, so critical actions open for a while.
+    if ((path === '/auth/two-step/enable' || path === '/auth/two-step/verify') && res?.data?.token) (await cookies()).set(mfaCookie(res.data.token, res.data.expiresIn ?? 3600));
+    if (path === '/auth/two-step/disable') (await cookies()).delete(MFA_COOKIE);
     if (typeof then === 'string' && then.includes('{id}') && res?.data?.id) dest = safePath(then.replace('{id}', encodeURIComponent(res.data.id)), dest);
     else if (typeof then === 'string' && !then.includes('{id}')) dest = withParam(safePath(then, back), 'ok', ok);
   } catch (e) {
     if (e instanceof FormError) dest = withParam(back, 'error', `${fieldLabel(e.path)}: ${e.message}.`);
+    else if (e instanceof ApiFailure && e.code === 'mfa_required') dest = verifyFirst(back);
     else if (e instanceof ApiFailure) dest = withParam(back, 'error', explain(e));
     else dest = withParam(back, 'error', unreachable(e));
   }
   redirect(dest);
+}
+
+/** The action needs a second factor: ask for a two-step code, then come back to where the person was. */
+function verifyFirst(back: string): string {
+  return `/verify?returnTo=${encodeURIComponent(back)}`;
 }
 
 /** Uploads the chosen file as raw bytes (documents, CSV imports). `_path` receives the file as the body. */
@@ -41,7 +52,8 @@ export async function upload(fd: FormData): Promise<void> {
     const then = fd.get('_then');
     if (typeof then === 'string' && then.includes('{id}') && res?.data?.id) dest = safePath(then.replace('{id}', encodeURIComponent(res.data.id)), dest);
   } catch (e) {
-    if (e instanceof ApiFailure) dest = withParam(back, 'error', explain(e)); else dest = withParam(back, 'error', unreachable(e));
+    if (e instanceof ApiFailure && e.code === 'mfa_required') dest = verifyFirst(back);
+    else if (e instanceof ApiFailure) dest = withParam(back, 'error', explain(e)); else dest = withParam(back, 'error', unreachable(e));
   }
   redirect(dest);
 }
@@ -55,7 +67,9 @@ function fieldLabel(path: string): string {
 
 /** Says what went wrong in words a person can act on. */
 function explain(e: ApiFailure): string {
-  if (e.status === 403) return 'Your role does not allow this. Ask a company administrator if you need it.';
+  if (e.code === 'mfa_required') return 'This needs two-step verification. Open Settings → Two-step sign-in, then try again.';
+  // A specific reason from the API (e.g. "You cannot change your own roles") is more use than the generic one.
+  if (e.status === 403) return e.message && e.message !== 'You do not have permission to do this' && e.message !== 'Request failed' ? `${e.message}.`.replace(/\.\.$/, '.') : 'Your role does not allow this. Ask a company administrator if you need it.';
   if (e.status === 429) return 'Too many attempts in a short time. Please wait a minute and try again.';
   if (e.status >= 500) return 'Something went wrong on our side and nothing was saved. Please try again in a moment.';
   if (e.status === 409 && /conflicts with existing data/i.test(e.message)) return 'Nothing was saved because this clashes with something that already exists: usually a code, name or date that is already in use, or a colleague changed the same record a moment ago. Check what you entered, or reload the page and try again.';
@@ -95,7 +109,8 @@ export async function uploadDocument(fd: FormData): Promise<void> {
     const created = await api<{ data: { upload: { path: string } } }>(`/employees/${employeeId}/documents`, { method: 'POST', body: meta });
     await api(created.data.upload.path, { method: 'PUT', rawBody: bytes, contentType });
   } catch (e) {
-    if (e instanceof ApiFailure) dest = withParam(back, 'error', explain(e)); else dest = withParam(back, 'error', unreachable(e));
+    if (e instanceof ApiFailure && e.code === 'mfa_required') dest = verifyFirst(back);
+    else if (e instanceof ApiFailure) dest = withParam(back, 'error', explain(e)); else dest = withParam(back, 'error', unreachable(e));
   }
   redirect(dest);
 }

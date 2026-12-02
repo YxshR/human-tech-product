@@ -2,7 +2,7 @@ import 'server-only';
 import { headers as requestHeaders } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { env } from './env';
-import { getAccessToken, getTenantId } from './session';
+import { getAccessToken, getMfaProof, getTenantId } from './session';
 
 export class ApiFailure extends Error {
   constructor(public status: number, public code: string, message: string, public fields?: Array<{ path: string; message: string }>) {
@@ -17,6 +17,8 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
   const token = await getAccessToken();
   if (!token) redirect('/login');
   const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  const proof = await getMfaProof();
+  if (proof) headers['X-MFA-Proof'] = proof;
   if (opts.tenant !== false) {
     const t = await getTenantId();
     if (t) headers['X-Tenant-Id'] = t;

@@ -7,6 +7,8 @@ export interface VerifiedToken {
   name: string;
   /** True when the IdP asserts a second factor (amr contains mfa/otp/hwk). */
   mfa: boolean;
+  /** When the token was issued (seconds since 1970), if it says. */
+  issuedAt?: number;
 }
 
 export interface TokenVerifier {
@@ -45,6 +47,7 @@ export class OidcTokenVerifier implements TokenVerifier {
       emailVerified: payload.email_verified === true,
       name: typeof payload.name === 'string' && payload.name ? payload.name : email,
       mfa: amr.some((a) => ['mfa', 'otp', 'hwk', 'sms', 'swk'].includes(a)),
+      issuedAt: payload.iat,
     };
   }
 }
