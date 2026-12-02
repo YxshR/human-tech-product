@@ -340,12 +340,14 @@ export class LeaveService {
   async balances(a: RequestAuth, employeeId?: string): Promise<LeaveBalanceView[]> {
     return this.db.run(ctxOf(a), async (c) => {
       const e = await this.employeeFor(c, a, employeeId);
-      return (await c.query<{ id: string; code: string; name: string; bal: string; pend: string }>(
+      return (await c.query<{ id: string; code: string; name: string; bal: string; used: string; pend: string }>(
         `SELECT t.id, t.code, t.name,
                 COALESCE((SELECT SUM(days_delta) FROM leave_balance_transactions x WHERE x.tenant_id=t.tenant_id AND x.employee_id=$2 AND x.leave_type_id=t.id),0)::numeric(10,2)::text AS bal,
+                COALESCE((SELECT -SUM(days_delta) FROM leave_balance_transactions x WHERE x.tenant_id=t.tenant_id AND x.employee_id=$2 AND x.leave_type_id=t.id AND x.transaction_type IN ('usage','reversal')),0)::numeric(10,2)::text AS used,
                 COALESCE((SELECT SUM(requested_days) FROM leave_requests r WHERE r.tenant_id=t.tenant_id AND r.employee_id=$2 AND r.leave_type_id=t.id AND r.status='pending'),0)::numeric(10,2)::text AS pend
            FROM leave_types t WHERE t.tenant_id=$1 AND t.active AND t.is_paid ORDER BY t.code`, [a.tenantId, e.id])).rows
-        .map((r) => ({ leaveTypeId: r.id, leaveTypeCode: r.code, leaveTypeName: r.name, balanceDays: r.bal, pendingDays: r.pend, availableDays: (Number(r.bal) - Number(r.pend)).toFixed(2) }));
+        .map((r) => ({ leaveTypeId: r.id, leaveTypeCode: r.code, leaveTypeName: r.name, balanceDays: r.bal, pendingDays: r.pend, availableDays: (Number(r.bal) - Number(r.pend)).toFixed(2),
+          earnedDays: (Number(r.bal) + Number(r.used)).toFixed(2), usedDays: Number(r.used).toFixed(2) }));
     });
   }
 
@@ -355,11 +357,12 @@ export class LeaveService {
       const params: unknown[] = [a.tenantId, e.id];
       if (leaveTypeId) params.push(leaveTypeId);
       return (await c.query(
-        `SELECT id, transaction_type, days_delta::text, to_char(effective_date,'YYYY-MM-DD') AS effective_date, reason, source_request_id,
-                to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
-           FROM leave_balance_transactions WHERE tenant_id=$1 AND employee_id=$2 ${leaveTypeId ? 'AND leave_type_id=$3' : ''}
-          ORDER BY effective_date DESC, created_at DESC LIMIT 500`, params)).rows
-        .map((r) => ({ id: r.id, transactionType: r.transaction_type, daysDelta: r.days_delta, effectiveDate: r.effective_date, reason: r.reason, sourceRequestId: r.source_request_id, createdAt: r.created_at }));
+        `SELECT x.id, x.leave_type_id, t.name AS leave_type_name, x.transaction_type, x.days_delta::text, to_char(x.effective_date,'YYYY-MM-DD') AS effective_date, x.reason, x.source_request_id,
+                to_char(x.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+           FROM leave_balance_transactions x JOIN leave_types t ON t.tenant_id=x.tenant_id AND t.id=x.leave_type_id
+          WHERE x.tenant_id=$1 AND x.employee_id=$2 ${leaveTypeId ? 'AND x.leave_type_id=$3' : ''}
+          ORDER BY x.effective_date DESC, x.created_at DESC LIMIT 500`, params)).rows
+        .map((r) => ({ id: r.id, leaveTypeId: r.leave_type_id, leaveTypeName: r.leave_type_name, transactionType: r.transaction_type, daysDelta: r.days_delta, effectiveDate: r.effective_date, reason: r.reason, sourceRequestId: r.source_request_id, createdAt: r.created_at }));
     });
   }
 

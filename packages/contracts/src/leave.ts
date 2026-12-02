@@ -55,5 +55,9 @@ export type LeaveRequestView = {
   status: 'pending' | 'approved' | 'rejected' | 'cancelled'; autoApproved: boolean; submittedAt: string;
   decidedBy: string | null; decidedAt: string | null; decisionComment: string | null; version: number;
 };
-export type LeaveBalanceView = { leaveTypeId: string; leaveTypeCode: string; leaveTypeName: string; balanceDays: string; pendingDays: string; availableDays: string };
-export type LeaveLedgerEntry = { id: string; transactionType: string; daysDelta: string; effectiveDate: string; reason: string | null; sourceRequestId: string | null; createdAt: string };
+export type LeaveBalanceView = { leaveTypeId: string; leaveTypeCode: string; leaveTypeName: string; balanceDays: string; pendingDays: string; availableDays: string;
+  /** Everything added to the balance: opening grant, monthly accrual, carry-forward and adjustments, less anything that expired. */
+  earnedDays: string;
+  /** Approved leave already taken off the balance (cancelled leave is given back). earnedDays - usedDays = balanceDays. */
+  usedDays: string };
+export type LeaveLedgerEntry = { id: string; leaveTypeId: string; leaveTypeName: string; transactionType: string; daysDelta: string; effectiveDate: string; reason: string | null; sourceRequestId: string | null; createdAt: string };

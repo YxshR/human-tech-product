@@ -1,11 +1,13 @@
-import type { LeaveBalanceView, LeaveRequestView, LeaveTypeView } from '@convoy/contracts';
+import type { AttendanceSummaryView, LeaveBalanceView, LeaveLedgerEntry, LeaveRequestView, LeaveTypeView } from '@convoy/contracts';
 import { can, load, loadPaged, today, type PageProps } from '@/lib/data';
 import Link from 'next/link';
 import { ActionButton, ActionForm, Card, Details, Empty, Page, Pager, Pill, Table, Tabs, Tiles, fmtDate, humanize, NoAccess } from '@/components/ui';
 
 export const metadata = { title: 'Leave' };
 const TABS: Array<[string, string]> = [['mine', 'My leave'], ['approvals', 'Requests to decide']];
-
+const LEDGER: Record<string, string> = {
+  opening_grant: 'Opening balance', accrual: 'Earned this period', usage: 'Leave taken', reversal: 'Leave given back', manual_adjustment: 'Adjusted by HR', carry_forward: 'Carried forward', expiry: 'Expired',
+};
 
 export default async function Leave({ searchParams }: PageProps) {
   const sp = await searchParams;
@@ -26,15 +28,35 @@ async function Mine({ back, sp }: { back: string; sp: { cursor?: string; status?
   const types = ((await load<LeaveTypeView[]>('/leave/types')) ?? []).filter((t) => t.active);
   const requests = await loadPaged<LeaveRequestView>('/leave/requests', { cursor: sp.cursor, status: sp.status, limit: '15' });
   const apply = await can('leave.request');
+  const month = today().slice(0, 7);
+  const attendance = balances !== null && (await can('attendance.read_own')) ? await load<AttendanceSummaryView>('/attendance/summary', { month }) : null;
+  const ledger = balances !== null && balances.length > 0 ? await load<LeaveLedgerEntry[]>('/leave/balances/ledger') : null;
   return (
     <>
+      {attendance && (
+        <Card title="Attendance this month" desc={`${new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })} so far. Approved leave shows up here as On leave.`} action={<Link className="btn sm" href="/attendance">Open attendance</Link>} wide>
+          <Tiles items={[
+            { label: 'Present', value: attendance.presentDays, tone: 'ok' }, { label: 'Work from home', value: attendance.workFromHomeDays }, { label: 'Half days', value: attendance.halfDays },
+            { label: 'On leave', value: attendance.leaveDays }, { label: 'Absent', value: attendance.absentDays, tone: attendance.absentDays > 0 ? 'bad' : undefined },
+            { label: 'Late arrivals', value: attendance.lateDays, tone: attendance.lateDays > 0 ? 'warn' : undefined },
+          ]} />
+        </Card>
+      )}
       <div className="grid2">
-        <Card title="Leave you can take" desc="Available = your balance minus requests still waiting for a decision." wide>
+        <Card title="Leave you can take" desc="Earned minus used is your balance. Available = your balance minus requests still waiting for a decision." wide>
           {balances === null ? <Empty icon="calendar" title="No leave balance for this sign-in">Leave balances belong to employee records, and this sign-in is not linked to one. Ask HR to link it if you should have leave.</Empty>
             : balances.length === 0 ? <Empty icon="calendar" title="No leave set up yet">Your company has not given you any leave types yet. HR sets these up in Leave policy.</Empty> : (
               <>
                 <Tiles items={balances.map((b) => ({ label: `${b.leaveTypeName} · days available`, value: b.availableDays, tone: 'strong' as const }))} />
-                <div style={{ marginTop: 14 }}><Table caption="Leave balances" rows={balances} cols={[{ h: 'Leave type', c: (b) => b.leaveTypeName }, { h: 'Balance', right: true, c: (b) => b.balanceDays }, { h: 'Waiting', right: true, c: (b) => b.pendingDays }, { h: 'Available', right: true, c: (b) => <strong>{b.availableDays}</strong> }]} /></div>
+                <div style={{ marginTop: 14 }}><Table caption="Leave balances" rows={balances} cols={[{ h: 'Leave type', c: (b) => b.leaveTypeName }, { h: 'Earned', right: true, c: (b) => b.earnedDays }, { h: 'Used', right: true, c: (b) => b.usedDays }, { h: 'Balance', right: true, c: (b) => b.balanceDays }, { h: 'Waiting', right: true, c: (b) => b.pendingDays }, { h: 'Available', right: true, c: (b) => <strong>{b.availableDays}</strong> }]} /></div>
+                {ledger && ledger.length > 0 && (
+                  <Details summary="How your leave was earned and used">
+                    <Table caption="Leave history" rows={ledger.slice(0, 60)} cols={[
+                      { h: 'Date', c: (l) => fmtDate(l.effectiveDate) }, { h: 'Leave type', c: (l) => l.leaveTypeName }, { h: 'What', c: (l) => LEDGER[l.transactionType] ?? humanize(l.transactionType) },
+                      { h: 'Days', right: true, c: (l) => <span style={{ color: Number(l.daysDelta) < 0 ? "var(--danger)" : "var(--ok)" }}>{Number(l.daysDelta) > 0 ? '+' : ''}{Number(l.daysDelta)}</span> }, { h: 'Note', c: (l) => l.reason ?? '' },
+                    ]} />
+                  </Details>
+                )}
               </>
             )}
         </Card>
