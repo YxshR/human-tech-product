@@ -89,10 +89,10 @@ describe('request lifecycle', () => {
     const r = await call('post', 'lva-mgr', A, `/leave/requests/${reqId}/approve`, { version: 1, comment: 'ok' });
     expect(r.status).toBe(200);
     expect(r.body.data).toMatchObject({ status: 'approved', decisionComment: 'ok' });
-    expect(await balance('lva-emp')).toMatchObject({ balanceDays: '2.00', pendingDays: '0.00' });
+    expect(await balance('lva-emp')).toMatchObject({ balanceDays: '2.00', pendingDays: '0.00', earnedDays: '5.00', usedDays: '3.00' });
     expect(await attendanceDates(empId)).toEqual([MON, TUE, WED]);
     const led = (await call('get', 'lva-emp', A, `/leave/balances/ledger?leaveTypeId=${ids.cl}`)).body.data;
-    expect(led.find((l: { transactionType: string }) => l.transactionType === 'usage')).toMatchObject({ daysDelta: '-3.000', sourceRequestId: reqId });
+    expect(led.find((l: { transactionType: string }) => l.transactionType === 'usage')).toMatchObject({ daysDelta: '-3.000', sourceRequestId: reqId, leaveTypeId: ids.cl });
   });
   it('a decided request cannot be decided again', async () => {
     expect((await call('post', 'lva-mgr', A, `/leave/requests/${reqId}/approve`, { version: 2 })).status).toBe(409);

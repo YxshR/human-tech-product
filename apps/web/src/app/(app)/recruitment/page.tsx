@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import {
-  CALL_STATUSES, CANDIDATE_STAGES, CLIENT_STATUSES, EARNING_KINDS, INTERVIEW_OUTCOMES, JD_ACTIVITY, VIEW_ENTITIES,
+  CALL_STATUSES, CANDIDATE_STAGES, CLIENT_STATUSES, CUSTOM_VALUE_TYPES, EARNING_KINDS, INTERVIEW_OUTCOMES, JD_ACTIVITY, VIEW_ENTITIES,
   type CandidateView, type ClientView, type CustomFieldView, type EarningView, type InterviewView, type JobView, type PerformanceView,
   type PlacementView, type RecruiterView, type ViewView,
 } from '@convoy/contracts';
@@ -106,6 +106,7 @@ async function Calling({ sp }: { sp: Sp }) {
     load<JobView[]>('/job-requirements'), load<ClientView[]>('/clients'), load<RecruiterView[]>('/recruiters'), can('candidate.create'), can('import.create'),
   ]);
   const custom = (fields ?? []).filter((f) => f.active);
+  const addColumn = await can('custom_field.manage');
   const saved = (views ?? []).find((v) => v.mine && v.name === 'Calling sheet');
   const allowed = [...VIEW_ENTITIES.candidates!.columns.filter((c) => c !== 'name'), ...custom.map((f) => `cf:${f.internalKey}`)];
   const picked = many(sp, 'col').filter((c) => allowed.includes(c));
@@ -155,7 +156,7 @@ async function Calling({ sp }: { sp: Sp }) {
       </form>
       {job && <Callout tone="plain" title={`Showing candidates for: ${jobName(job)}`}><p><Link href="/recruitment?tab=calling">Show all candidates</Link></p></Callout>}
       <Card wide title="Calling sheet" desc="Pick how each call went in the Call status column: it saves straight away and is logged on the candidate. Interested candidates move into My candidates."
-        action={<Details summary="Choose columns"><ColumnPicker allowed={allowed} columns={columns} label={colLabel} query={query} saved={saved} /></Details>}>
+        action={<Details summary="Choose columns"><ColumnPicker allowed={allowed} columns={columns} label={colLabel} query={query} saved={saved} addColumn={addColumn} /></Details>}>
         <Table rows={res.rows} cols={[
           { h: 'Name', c: (c) => <div className="stack"><Link href={`/recruitment/candidates/${c.id}`}>{fullName(c)}</Link><span className="muted">{c.candidateCode}</span></div> },
           ...columns.map((k) => ({ h: colLabel(k), c: (c: CandidateView) => cell(c, k) })),
@@ -177,7 +178,7 @@ async function Calling({ sp }: { sp: Sp }) {
   );
 }
 
-function ColumnPicker({ allowed, columns, label, query, saved }: { allowed: string[]; columns: string[]; label: (k: string) => string; query: Record<string, string | undefined>; saved?: ViewView }) {
+function ColumnPicker({ allowed, columns, label, query, saved, addColumn }: { allowed: string[]; columns: string[]; label: (k: string) => string; query: Record<string, string | undefined>; saved?: ViewView; addColumn: boolean }) {
   return (
     <div className="columns-picker" style={{ minWidth: 280 }}>
       <form>
@@ -189,7 +190,17 @@ function ColumnPicker({ allowed, columns, label, query, saved }: { allowed: stri
         {saved
           ? <ActionForm inline method="PATCH" path={`/views/${saved.id}`} back="/recruitment?tab=calling" ok="Columns saved as your default" button="Save as my default" values={{ 'l:config.columns': columns.join(',') }} />
           : <ActionForm inline path="/views" back="/recruitment?tab=calling" ok="Columns saved as your default" button="Save as my default" values={{ 's:entityType': 'candidates', 's:name': 'Calling sheet', 'l:config.columns': columns.join(',') }} />}
-        <p className="hint">Extra columns your company adds (custom fields) appear in this list too.</p>
+        {addColumn ? (
+          <Details summary="Add a new column">
+            <ActionForm path="/custom-fields" back="/recruitment?tab=calling" ok="Column added. Tick it under Choose columns to show it." button="Add column" values={{ 's:entityType': 'candidate' }} fields={[
+              { name: 's:label', label: 'Column name', required: true, placeholder: 'e.g. Notice period' },
+              { name: 's:internalKey', label: 'Internal key', required: true, hint: 'Lowercase letters, digits and _ only, e.g. notice_period. Cannot be changed later.' },
+              { name: 's:valueType', label: 'Kind of answer', kind: 'select', required: true, options: CUSTOM_VALUE_TYPES.map((t) => [t, humanize(t)]) },
+              { name: 'l:options', label: 'Choices', kind: 'textarea', hint: 'Only for single select and multi select. One choice per line.' },
+            ]} />
+            <p className="hint">Fill it in on each candidate under Custom fields.</p>
+          </Details>
+        ) : <p className="hint">Need another column? Your company admin can add one in Settings, and it appears in this list.</p>}
       </div>
     </div>
   );
