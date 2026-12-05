@@ -484,7 +484,8 @@ describe('admin panel: custom fields, table columns and required fields', () => 
     const hidden = (await admin('put', '/candidate-fields/city', { visible: false })).body.data as Array<{ key: string; inTable: boolean }>;
     expect(hidden.find((f) => f.key === 'city')).toMatchObject({ inTable: false });
     await admin('put', '/candidate-fields/city', { visible: true, inTable: false, inPipeline: false });
-    expect((await call('get', 'rp-urec', U, '/candidate-fields')).body.data.find((f: { key: string }) => f.key === 'city')).toMatchObject({ inTable: false });
+    // Another company keeps its own columns: Location is in its calling table by default, untouched by the changes above.
+    expect((await call('get', 'rp-urec', U, '/candidate-fields')).body.data.find((f: { key: string }) => f.key === 'city')).toMatchObject({ inTable: true, inPipeline: false });
   });
   it('a required field cannot be emptied on a later edit', async () => {
     await admin('put', '/candidate-fields/skills', { required: true });
@@ -599,7 +600,7 @@ describe('admin panel: answers that use a retired choice', () => {
 
 describe('admin panel: the asset register', () => {
   it('lists every asset with who holds it and where it stands', async () => {
-    const a = await call('post', 'rp-hr', T, `/employees/${ids.emp}/assets`, { assetType: 'phone', issuedOn: '2025-03-01', imei: '356938035643809', imei2: '356938035643817', accessories: 'Charger and case' });
+    const a = await call('post', 'rp-hr', T, `/employees/${ids.emp}/assets`, { assetType: 'mobile_phone', issuedOn: '2025-03-01', imei: '356938035643809', imei2: '356938035643817', accessories: 'Charger and case' });
     expect(a.status).toBe(201); expect(a.body.data).toMatchObject({ imei2: '356938035643817', accessories: 'Charger and case' });
     const r = await call('get', 'rp-hr', T, '/reports/asset_register?status=awaiting_acknowledgement');
     expect(r.status).toBe(200);

@@ -247,7 +247,7 @@ export class RecruitmentService {
     const offset = q.page ? ` OFFSET ${add((q.page - 1) * q.limit)}` : '';
     const total = counted ? await this.db.run(ctxOf(a), async (c) => (await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM candidates c WHERE ${counted.join(' AND ')}`, countParams!)).rows[0]!.n) : undefined;
     const rows = await this.db.run(ctxOf(a), async (c) =>
-      (await c.query(`${q.withRemark ? CAND.replace(' FROM candidates c', `, ${REMARK} AS remark FROM candidates c`) : CAND} WHERE ${where.join(' AND ')} ORDER BY c.updated_at DESC, c.id DESC LIMIT ${limit}${offset}`, params)).rows);
+      (await c.query(`${q.withRemark ? CAND.replace(' FROM candidates c', () => `, ${REMARK} AS remark FROM candidates c`) : CAND} WHERE ${where.join(' AND ')} ORDER BY c.updated_at DESC, c.id DESC LIMIT ${limit}${offset}`, params)).rows);
     const page = rows.slice(0, q.limit);
     const last = page[page.length - 1];
     const data = page.map((r) => (q.withRemark ? { ...this.candView(a, r), remark: (r.remark as string | null) ?? null } : this.candView(a, r)));

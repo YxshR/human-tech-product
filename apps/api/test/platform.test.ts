@@ -85,7 +85,10 @@ describe('audit viewer', () => {
 
 describe('reports', () => {
   it('the catalogue follows permissions', async () => {
-    expect((await hr('get', '/reports')).body.data.map((r: { key: string }) => r.key)).toEqual(['headcount', 'employees', 'attendance_summary', 'leave_balances']);
+    // HR also reads candidates (no export) and manages assets, so the recruitment reports and the asset register are listed too.
+    const hrList = (await hr('get', '/reports')).body.data as Array<{ key: string; canExport: boolean }>;
+    expect(hrList.map((r) => r.key)).toEqual(['headcount', 'employees', 'attendance_summary', 'leave_balances', 'hiring_funnel', 'candidates', 'placements', 'recruiter_activity', 'asset_register']);
+    expect(hrList.find((r) => r.key === 'candidates')!.canExport).toBe(false);
     expect((await call('get', 'pl-rec', T, '/reports')).body.data.map((r: { key: string }) => r.key)).toEqual(['hiring_funnel', 'candidates', 'placements', 'recruiter_activity']);
     expect((await call('get', 'pl-e1', T, '/reports')).status).toBe(403);
     expect((await call('get', 'pl-rec', T, '/reports/headcount')).status).toBe(403);

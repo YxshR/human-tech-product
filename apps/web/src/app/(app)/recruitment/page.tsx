@@ -192,8 +192,9 @@ async function Calling({ sp }: { sp: Sp }) {
     withCustom: columns.some((c) => c.startsWith('cf:')) ? 'true' : undefined, page: String(pageNo), limit: per,
   });
   if (res === null) return <NoAccess what="candidates" />;
-  const [summary, reports] = await Promise.all([
-    load<CandidateSummary>('/candidates/summary', { mine: scope === 'mine' ? 'true' : undefined, recruiterUserId: recruiterId }), load<Array<{ key: string }>>('/reports'),
+  const [summary, reports, editable] = await Promise.all([
+    load<CandidateSummary>('/candidates/summary', { mine: scope === 'mine' ? 'true' : undefined, recruiterUserId: recruiterId }), load<Array<{ key: string; canExport: boolean }>>('/reports'),
+    can('candidate.update'),
   ]);
   const back = `/recruitment?${new URLSearchParams(Object.entries({ ...query }).filter(([, v]) => v) as Array<[string, string]>).toString()}`;
   const jobName = (id: string | null) => (id ? jobs?.find((j) => j.id === id)?.title ?? '—' : '—');
@@ -211,7 +212,8 @@ async function Calling({ sp }: { sp: Sp }) {
         // Past the calls, the stage is the status; until then the recruiter picks how the call went, right here.
         const b = stageBucket(c);
         return b ? <div className="stack"><span className={`status-pill ${BUCKET_TONE[b]}`}>{BUCKET_LABEL[b]}</span><span className="muted small">{humanize(c.stage)}</span></div>
-          : <CallStatusSelect candidateId={c.id} value={c.callStatus} back={back} label={c.firstName} />;
+          : editable ? <CallStatusSelect candidateId={c.id} value={c.callStatus} back={back} label={c.firstName} />
+          : <Pill tone={CALL_TONE[c.callStatus]}>{CALL_LABEL[c.callStatus]}</Pill>;   // someone who only reads candidates (HR) sees the status, not a picker
       }
       case 'remarks': return c.remark ? <span className="clip" title={c.remark}>{c.remark}</span> : <span className="muted">—</span>;
       case 'lastCalledAt': return c.lastCalledAt ? fmtDateTime(c.lastCalledAt) : <span className="muted">Never</span>;
@@ -257,7 +259,7 @@ async function Calling({ sp }: { sp: Sp }) {
           <input name="q" defaultValue={sp.q} placeholder="Search by name, phone, email, skill or role…" aria-label="Search candidates" />
         </form>
         {create && <a className="btn primary" href="#add-candidate"><Icon name="plus" size={16} />Add candidate</a>}
-        {reports?.some((r) => r.key === 'candidates') && <Link className="btn" href="/reports?key=candidates"><Icon name="download" size={16} />Export</Link>}
+        {reports?.some((r) => r.key === 'candidates' && r.canExport) && <Link className="btn" href="/reports?key=candidates"><Icon name="download" size={16} />Export</Link>}
       </div>
       {summary && (
         <div className="cand-stats">
@@ -546,7 +548,7 @@ async function Pipeline({ sp }: { sp: Sp }) {
 // ---- interviews ---------------------------------------------------------------------------------------------------------
 async function Interviews({ sp }: { sp: Sp }) {
   const when = sp.when === 'past' ? 'past' : 'upcoming';
-  const scope = sp.scope === 'all' ? 'all' : 'mine';
+  const scope = sp.scope === 'all' ? 'all' : sp.scope === 'mine' || (await can('candidate.create')) ? 'mine' : 'all';   // view-only (HR) starts on everyone's
   const now = Date.now();
   const range = when === 'upcoming' ? { from: new Date(now - 2 * 3_600_000).toISOString(), to: new Date(now + 60 * 86_400_000).toISOString() } : { from: new Date(now - 90 * 86_400_000).toISOString(), to: new Date(now).toISOString() };
   const rows = await load<InterviewView[]>('/interviews', { ...range, mine: scope === 'mine' ? 'true' : undefined });
@@ -610,7 +612,7 @@ const EARNING_LABEL: Record<EarningStatus, string> = { pending: 'Pending', eligi
 const EARNING_TONE: Record<EarningStatus, 'ok' | 'warn' | 'bad' | 'info' | undefined> = { pending: undefined, eligible: 'warn', approved: 'info', paid: 'ok', void: 'bad' };
 
 async function Placements({ sp }: { sp: Sp }) {
-  const scope = sp.scope === 'all' ? 'all' : 'mine';
+  const scope = sp.scope === 'all' ? 'all' : sp.scope === 'mine' || (await can('candidate.create')) ? 'mine' : 'all';   // view-only (HR) starts on everyone's
   const rows = await load<PlacementView[]>('/placements', { mine: scope === 'mine' ? 'true' : undefined });
   if (rows === null) return <NoAccess what="placements" />;
   const days = (await load<IncentiveRules>('/incentive-rules'))?.eligibilityDays ?? 90;
@@ -620,7 +622,7 @@ async function Placements({ sp }: { sp: Sp }) {
     <>
       <Tiles items={[{ label: 'Placed this month', value: rows.filter((p) => p.joinedOn.startsWith(thisMonth)).length, tone: 'ok' }, { label: 'Placed in total', value: rows.length }]} />
       <nav className="period-tabs" aria-label="Whose placements">
-        <Link href="/recruitment?tab=placements" aria-current={scope === 'mine' ? 'page' : undefined}>My placements</Link>
+        <Link href="/recruitment?tab=placements&scope=mine" aria-current={scope === 'mine' ? 'page' : undefined}>My placements</Link>
         <Link href="/recruitment?tab=placements&scope=all" aria-current={scope === 'all' ? 'page' : undefined}>Everyone&apos;s</Link>
       </nav>
       <Card wide desc={`Candidates who joined. A placement counts towards the recruiter's closures in the month they joined. An incentive for a placement becomes eligible ${days} days after joining (the date shown) and counts as earned only after your company approves it.`}>

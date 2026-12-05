@@ -170,7 +170,7 @@ describe('documents', () => {
     expect((await put(data, 'image/png')).status).toBe(415);
     expect((await put(Buffer.concat([data, Buffer.from('x')]))).status).toBe(422);
     expect((await put(Buffer.alloc(data.length, 0x62))).status).toBe(422);                               // checksum mismatch
-    expect((await put(data, 'application/pdf', 'ex-e1')).status).toBe(403);
+    expect((await put(data, 'application/pdf', 'ex-e1')).status).toBe(404);                              // a file HR declared is not the employee's to fill
     const ok = await put(data); expect(ok.status).toBe(200); expect(ok.body.data.status).toBe('clean');
     expect((await put(data)).status).toBe(409);
 
@@ -191,7 +191,8 @@ describe('documents', () => {
     expect((await hr('post', `/employees/${e1}/documents`, { ...base, contentType: 'text/html' })).status).toBe(422);
     expect((await hr('post', `/employees/${e1}/documents`, { ...base, filename: '../../etc/passwd' })).status).toBe(422);
     expect((await hr('post', `/employees/${e1}/documents`, { ...base, sizeBytes: 11 * 1024 * 1024 })).status).toBe(413);
-    expect((await call('post', 'ex-e1', X, `/employees/${e1}/documents`, base)).status).toBe(403);
+    expect((await call('post', 'ex-e1', X, `/employees/${e1}/documents`, base)).status).toBe(201);      // employees add their own papers
+    expect((await call('post', 'ex-e2', X, `/employees/${e1}/documents`, base)).status).toBe(403);      // but not someone else's
     const fake = Buffer.from('<html>not a pdf</html>');
     const d = await hr('post', `/employees/${e1}/documents`, { ...base, sizeBytes: fake.length, sha256: sha(fake) });
     const r = await w.h.http().put(d.body.data.upload.path).set(await w.as('ex-hr', X, { mfa: true })).set('Content-Type', 'application/pdf').send(fake);
