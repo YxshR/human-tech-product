@@ -217,7 +217,10 @@ export class RecruitmentService {
     if (q.pipeline) where.push(`(c.call_status='interested' OR c.current_stage IN ('screening','submitted_to_client','interview','selected_offer','on_hold'))`);
     if (q.q) {
       const p = add(like(q.q));
-      where.push(`(c.first_name ILIKE ${p} OR c.last_name ILIKE ${p} OR c.candidate_code ILIKE ${p} OR c.email_normalized ILIKE ${p} OR c.phone_normalized ILIKE ${p} OR c.role_title ILIKE ${p}
+      // A number typed the way people write it ("98301 22334", "098301-22334", "+91 98301 22334") still finds the stored +91 form.
+      const digits = /^[\d\s()+-]+$/.test(q.q) ? q.q.replace(/\D/g, '') : '';
+      const phoneQ = digits.length >= 6 ? ` OR c.phone_normalized LIKE ${add(`%${digits.length >= 10 ? digits.slice(-10) : digits}%`)}` : '';
+      where.push(`(c.first_name ILIKE ${p} OR c.last_name ILIKE ${p} OR c.candidate_code ILIKE ${p} OR c.email_normalized ILIKE ${p} OR c.phone_normalized ILIKE ${p}${phoneQ} OR c.role_title ILIKE ${p}
         OR (c.first_name || ' ' || COALESCE(c.last_name,'')) ILIKE ${p} OR EXISTS (SELECT 1 FROM unnest(c.skills || c.languages) sk WHERE sk ILIKE ${p})
         OR EXISTS (SELECT 1 FROM custom_field_values sv JOIN custom_field_definitions sd ON sd.tenant_id=sv.tenant_id AND sd.id=sv.definition_id
                     WHERE sv.tenant_id=c.tenant_id AND sv.entity_id=c.id AND sd.entity_type='candidate' AND sd.searchable AND sd.active AND sd.visible_permission IS NULL

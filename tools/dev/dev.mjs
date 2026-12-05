@@ -97,7 +97,7 @@ function freePort(port) {
 }
 if (freePort(4000) + freePort(3000) > 0) await sleep(1500);
 for (const port of [4000, 3000]) {
-  if (spawnSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).stdout.trim()) die(`Port ${port} is still in use. Close the program using it (lsof -i :${port}) and run pnpm dev again.`);
+  if (spawnSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).stdout?.trim()) die(`Port ${port} is still in use. Close the program using it (lsof -i :${port}) and run pnpm dev again.`);
 }
 
 // ---------- 3. start everything ----------

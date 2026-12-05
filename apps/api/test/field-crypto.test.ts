@@ -13,7 +13,7 @@ describe('FieldCrypto', () => {
   it('rejects a different context, tampering and truncation', () => {
     const a = c.encrypt('secret', `${T1}:bank:e1`);
     expect(() => c.decrypt(a, `${T2}:bank:e1`)).toThrow();
-    const t = Buffer.from(a); t[t.length - 1] ^= 1;
+    const t = Buffer.from(a); t[t.length - 1]! ^= 1;
     expect(() => c.decrypt(t, `${T1}:bank:e1`)).toThrow();
     expect(() => c.decrypt(a.subarray(0, 20), `${T1}:bank:e1`)).toThrow();
   });

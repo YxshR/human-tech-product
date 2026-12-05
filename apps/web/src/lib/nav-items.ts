@@ -74,7 +74,7 @@ export const RECRUITER_NAV: NavGroup[] = [
     { href: '/recruitment', label: 'Workspace', icon: 'briefcase', any: ['candidate.read'], hint: 'JDs, calling, candidates, interviews, placements', children: [
       { href: '/recruitment?tab=jds', label: 'Job descriptions', icon: 'briefcase', any: ['candidate.read'], hint: 'The jobs you are hiring for' },
       { href: '/recruitment?tab=calling', label: 'Daily calling', icon: 'phone', any: ['candidate.read'], hint: 'Log calls and add candidates', fallback: true },
-      { href: '/recruitment?tab=pipeline', label: 'My candidates', icon: 'users', any: ['candidate.read'], hint: 'Interested candidates and their stage' },
+      { href: '/recruitment?tab=pipeline', label: 'My candidates', icon: 'users', any: ['candidate.create'], hint: 'Interested candidates and their stage' },
       { href: '/recruitment?tab=interviews', label: 'Interviews', icon: 'calendar', any: ['candidate.read'], hint: 'Scheduled and past interviews' },
       { href: '/recruitment?tab=placements', label: 'My placements', icon: 'check', any: ['candidate.read'], hint: 'Candidates who joined' },
     ] },

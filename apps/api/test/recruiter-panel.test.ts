@@ -892,4 +892,12 @@ describe('one stored form per phone number', () => {
     const edited = await rec('patch', `/candidates/${abroad.body.data.id}`, { phone: '0 98301 55667', version: abroad.body.data.version });
     expect(edited.body.data.phone).toBe('+919830155667');
   });
+
+  it('search finds a number however it is typed', async () => {
+    for (const typed of ['98301 22334', '+91 98301-22334', '098301 22334', '30122']) {
+      const r = await rec('get', `/candidates?q=${encodeURIComponent(typed)}`);
+      expect(r.status).toBe(200);
+      expect(r.body.data.map((c: { phone: string | null }) => c.phone)).toContain('+919830122334');
+    }
+  });
 });

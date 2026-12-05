@@ -32,7 +32,7 @@ export default async function Workspace({ searchParams }: PageProps) {
     ['jds', 'Job descriptions'], ['calling', 'Daily calling'],
     // My candidates lists only the person's own candidates, so it is empty for someone who only looks at candidates.
     ...(recruits ? [['pipeline', 'My candidates'] as [string, string]] : []),
-    ['interviews', 'Interviews'], ['placements', 'My placements'], ['earnings', 'Earnings'],
+    ['interviews', 'Interviews'], ['placements', recruits ? 'My placements' : 'Placements'], ['earnings', 'Earnings'],
     ...(manage ? [['clients', 'Clients'] as [string, string]] : []), ...(perf ? [['team', 'Team'] as [string, string]] : []),
   ];
   const legacy: Record<string, string> = { candidates: 'calling', jobs: 'jds' };

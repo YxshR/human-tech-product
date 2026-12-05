@@ -199,7 +199,7 @@ describe('September run, end to end', () => {
     const lines = res.text.trim().split('\r\n');
     expect(lines[0]).toContain('BASIC (earning)'); expect(lines).toHaveLength(3);
     expect(lines[2]).toContain(`"'=HYPERLINK(""http://evil.test"",""x"")`);
-    expect(lines[1].endsWith('51000.00,1800.00,0.00,49200.00')).toBe(true);
+    expect(lines[1]!.endsWith('51000.00,1800.00,0.00,49200.00')).toBe(true);
     expect((await call('get', 'pf-hr', P, `/payroll/runs/${ids.run}/register`)).status).toBe(403);
     expect((await fin('get', `/payroll/runs/${ids.run}/register?format=xml`)).status).toBe(422);
     expect((await fin('get', `/payroll/runs/${ids.run}/register?format=json`)).body.data).toHaveLength(2);
