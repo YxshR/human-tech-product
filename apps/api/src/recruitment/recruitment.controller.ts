@@ -31,9 +31,13 @@ export class RecruitmentController {
   @Get('candidates') @RequirePermission('candidate.read')
   async list(@Req() req: Request, @Query() query: unknown) {
     const r = await this.svc.list(req.auth!, query);
-    return { data: r.data, page: { nextCursor: r.nextCursor, limit: r.data.length } };
+    return { data: r.data, page: { nextCursor: r.nextCursor, limit: r.data.length, ...(r.total !== undefined ? { total: r.total } : {}) } };
   }
   // Declared before candidates/:id so the fixed words are not read as an id.
+  @Post('candidates/bulk-assign') @HttpCode(200) @RequirePermission('candidate.update')
+  async bulkAssign(@Req() req: Request, @Body() body: unknown) { return { data: await this.svc.bulkAssign(req.auth!, body) }; }
+  @Get('candidates/summary') @RequirePermission('candidate.read')
+  async summary(@Req() req: Request, @Query() query: unknown) { return { data: await this.svc.summary(req.auth!, query) }; }
   @Get('candidates/suggestions') @RequirePermission('candidate.read')
   async suggestions(@Req() req: Request) { return { data: await this.svc.suggestions(req.auth!) }; }
   @Get('candidate-fields') @RequirePermission('candidate.read', 'custom_field.manage')
@@ -62,6 +66,12 @@ export class RecruitmentController {
   async activities(@Req() req: Request, @Param('id', uuidParam) id: string) { return { data: await this.svc.listActivities(req.auth!, id) }; }
   @Post('candidates/:id/activities') @HttpCode(201) @RequirePermission('candidate.update')
   async addActivity(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.addActivity(req.auth!, id, body) }; }
+  @Post('candidate-activities/:id/correct-time') @HttpCode(200) @RequirePermission('candidate.correct_call')
+  async correctCallTime(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.correctCallTime(req.auth!, id, body) }; }
+  @Post('candidates/:id/placement-ended') @HttpCode(200) @RequirePermission('candidate.change_stage')
+  async placementEnded(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.placementEnded(req.auth!, id, body) }; }
+  @Post('candidates/:id/consent') @HttpCode(200) @RequirePermission('candidate.update')
+  async consent(@Req() req: Request, @Param('id', uuidParam) id: string) { return { data: await this.svc.recordConsent(req.auth!, id) }; }
   @Post('candidate-activities/:id/complete') @HttpCode(200) @RequirePermission('candidate.update')
   async completeActivity(@Req() req: Request, @Param('id', uuidParam) id: string) { return { data: await this.svc.completeActivity(req.auth!, id) }; }
   @Post('candidates/:id/convert') @HttpCode(201) @RequirePermission('candidate.convert')

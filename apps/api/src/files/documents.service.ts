@@ -1,8 +1,9 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
-import { DOCUMENT_CONTENT_TYPES, DocumentView, OWN_DOCUMENT_TYPES, createDocument } from '@convoy/contracts';
+import { DOCUMENT_CONTENT_TYPES, DocumentView, OWN_DOCUMENT_TYPES, createDocument, declareTaskFile, rejectDocument } from '@convoy/contracts';
 import { Database } from '../db';
+import { notify } from '../common/notify';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
 import { ApiError, forbidden, notFound } from '../common/errors';
@@ -23,12 +24,13 @@ const MAGIC: Record<string, (b: Buffer) => boolean> = {
 };
 
 const COLS = `d.id, d.employee_id, d.document_type, d.title, f.original_filename, f.content_type, f.size_bytes::int AS size_bytes, f.status, d.verified_at, to_char(d.expires_on,'YYYY-MM-DD') AS expires_on, d.created_at,
-  d.education_id, d.previous_employment_id`;
+  d.education_id, d.previous_employment_id, d.rejected_at, d.review_note`;
 const view = (r: Record<string, unknown>): DocumentView => ({
   id: r.id as string, employeeId: r.employee_id as string, documentType: r.document_type as string, title: (r.title as string | null) ?? null, filename: (r.original_filename as string | null) ?? null,
   contentType: r.content_type as string, sizeBytes: r.size_bytes as number, status: r.status as string, verifiedAt: r.verified_at ? (r.verified_at as Date).toISOString() : null,
   expiresOn: (r.expires_on as string | null) ?? null, createdAt: (r.created_at as Date).toISOString(),
   educationId: (r.education_id as string | null) ?? null, previousEmploymentId: (r.previous_employment_id as string | null) ?? null,
+  review: r.verified_at ? 'verified' : r.rejected_at ? 'rejected' : 'pending', reviewNote: (r.review_note as string | null) ?? null,
 });
 
 @Injectable()
@@ -80,11 +82,11 @@ export class DocumentsService {
   }
 
   /** Step 2: receive the bytes. Size, checksum and file signature must all match what was declared. */
-  async receive(a: RequestAuth, fileId: string, data: unknown, contentType: string | undefined): Promise<DocumentView> {
+  async receive(a: RequestAuth, fileId: string, data: unknown, contentType: string | undefined): Promise<DocumentView | null> {
     if (!Buffer.isBuffer(data) || data.length === 0) throw new ApiError('unsupported_media_type', 415, 'Send the file bytes as the request body');
     return this.db.run(ctxOf(a), async (c) => {
-      const f = (await c.query<{ id: string; object_key: string; content_type: string; size_bytes: string; checksum_sha256: string; status: string; uploaded_by: string | null; created_at: Date }>(
-        `SELECT id, object_key, content_type, size_bytes::text, checksum_sha256, status, uploaded_by, created_at FROM stored_files WHERE tenant_id=$1 AND id=$2 AND purpose='employee_document' FOR UPDATE`, [a.tenantId, fileId])).rows[0];
+      const f = (await c.query<{ id: string; object_key: string; content_type: string; size_bytes: string; checksum_sha256: string; status: string; uploaded_by: string | null; created_at: Date; purpose: string }>(
+        `SELECT id, object_key, content_type, size_bytes::text, checksum_sha256, status, uploaded_by, created_at, purpose FROM stored_files WHERE tenant_id=$1 AND id=$2 AND purpose IN ('employee_document','task_attachment') FOR UPDATE`, [a.tenantId, fileId])).rows[0];
       if (!f || f.uploaded_by !== a.userId) throw notFound('file');
       if (f.status !== 'pending_upload') throw new ApiError('invalid_state', 409, 'This file has already been uploaded');
       if (Date.now() - f.created_at.getTime() > 15 * 60_000) throw new ApiError('invalid_state', 409, 'The upload window has expired; declare the file again');
@@ -96,6 +98,7 @@ export class DocumentsService {
       // No malware scanner is wired in this release: files are marked clean on arrival. A scanner would set 'quarantined' here instead.
       await c.query(`UPDATE stored_files SET status='clean', scanned_at=now() WHERE tenant_id=$1 AND id=$2`, [a.tenantId, fileId]);
       await this.event(c, a, fileId, 'upload');
+      if (f.purpose === 'task_attachment') return null;
       return view((await c.query(`SELECT ${COLS} FROM employee_documents d JOIN stored_files f ON f.tenant_id=d.tenant_id AND f.id=d.file_id WHERE d.tenant_id=$1 AND d.file_id=$2`, [a.tenantId, fileId])).rows[0]!);
     });
   }
@@ -151,6 +154,10 @@ export class DocumentsService {
       const d = (await c.query<{ employee_id: string }>('SELECT employee_id FROM employee_documents WHERE tenant_id=$1 AND file_id=$2', [a.tenantId, fileId])).rows[0];
       if (!d) throw notFound('file');
       await employeeFor(c, a, d.employee_id, 'document.read', { allowOwn: 'profile.read_own' });
+    } else if (purpose === 'task_attachment') {
+      // The person who did the task, the person who gave it, and anyone who manages all tasks.
+      const t = (await c.query<{ owner_user_id: string; assigned_by: string | null }>('SELECT owner_user_id, assigned_by FROM user_tasks WHERE tenant_id=$1 AND completion_file_id=$2', [a.tenantId, fileId])).rows[0];
+      if (!t || (t.owner_user_id !== a.userId && t.assigned_by !== a.userId && !hasPermission(a, 'task.manage_all'))) throw notFound('file');
     } else if (purpose === 'payslip') {
       const p = (await c.query<{ employee_id: string; branch_id: string | null }>(
         `SELECT s.employee_id, e.branch_id FROM payslips s JOIN employees e ON e.tenant_id=s.tenant_id AND e.id=s.employee_id WHERE s.tenant_id=$1 AND s.file_id=$2 AND s.status IN ('ready','superseded')`, [a.tenantId, fileId])).rows[0];
@@ -163,13 +170,58 @@ export class DocumentsService {
     } else throw notFound('file');
   }
 
+  /** A file handed in with a task: declared by the person doing the task, while the task is still open. A new one replaces the last. */
+  async declareTaskFile(a: RequestAuth, taskId: string, body: unknown): Promise<{ upload: { method: 'PUT'; path: string; expiresInSeconds: number } }> {
+    const b = declareTaskFile.parse(body);
+    if (b.sizeBytes > this.cfg.maxUploadBytes) throw new ApiError('payload_too_large', 413, `Files can be at most ${Math.floor(this.cfg.maxUploadBytes / 1024 / 1024)} MB`);
+    return this.db.run(ctxOf(a), async (c) => {
+      const t = (await c.query('SELECT 1 FROM user_tasks WHERE tenant_id=$1 AND id=$2 AND owner_user_id=$3 AND cancelled_at IS NULL AND completed_at IS NULL FOR UPDATE', [a.tenantId, taskId, a.userId])).rows[0];
+      if (!t) throw notFound('task');
+      const fileId = randomUUID();
+      await c.query(
+        `INSERT INTO stored_files (id, tenant_id, purpose, object_key, original_filename, content_type, size_bytes, checksum_sha256, uploaded_by) VALUES ($1,$2,'task_attachment',$3,$4,$5,$6,$7,$8)`,
+        [fileId, a.tenantId, `${a.tenantId}/task_attachment/${fileId}`, b.filename, b.contentType, b.sizeBytes, b.sha256, a.userId]);
+      await c.query('UPDATE user_tasks SET completion_file_id=$3 WHERE tenant_id=$1 AND id=$2', [a.tenantId, taskId, fileId]);
+      await this.audit.record(c, a, 'task.attach_file', 'user_tasks', taskId, null, { sizeBytes: b.sizeBytes, contentType: b.contentType });
+      return { upload: { method: 'PUT', path: `/files/${fileId}/content`, expiresInSeconds: 900 } };
+    });
+  }
+  async taskFileLink(a: RequestAuth, taskId: string): Promise<{ url: string; expiresAt: string }> {
+    return this.db.run(ctxOf(a), async (c) => {
+      const t = (await c.query<{ owner_user_id: string; assigned_by: string | null; file_id: string | null; status: string | null }>(
+        `SELECT t.owner_user_id, t.assigned_by, t.completion_file_id AS file_id, f.status FROM user_tasks t LEFT JOIN stored_files f ON f.tenant_id=t.tenant_id AND f.id=t.completion_file_id
+          WHERE t.tenant_id=$1 AND t.id=$2`, [a.tenantId, taskId])).rows[0];
+      if (!t || !t.file_id || (t.owner_user_id !== a.userId && t.assigned_by !== a.userId && !hasPermission(a, 'task.manage_all'))) throw notFound('file');
+      if (t.status !== 'clean') throw new ApiError('invalid_state', 409, 'This file is not available');
+      return this.issueLink(c, a, t.file_id);
+    });
+  }
+
   async verify(a: RequestAuth, documentId: string): Promise<DocumentView> {
     return this.db.run(ctxOf(a), async (c) => {
       const d = (await c.query<{ employee_id: string }>('SELECT employee_id FROM employee_documents WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [a.tenantId, documentId])).rows[0];
       if (!d) throw notFound('document');
       await employeeFor(c, a, d.employee_id, 'employee.update');
-      await c.query('UPDATE employee_documents SET verified_at=now(), verified_by=$3 WHERE tenant_id=$1 AND id=$2', [a.tenantId, documentId, a.userId]);
+      await c.query('UPDATE employee_documents SET verified_at=now(), verified_by=$3, rejected_at=NULL, rejected_by=NULL, review_note=NULL WHERE tenant_id=$1 AND id=$2', [a.tenantId, documentId, a.userId]);
       await this.audit.record(c, a, 'document.verify', 'employee_documents', documentId, null, null);
+      return view((await c.query(`SELECT ${COLS} FROM employee_documents d JOIN stored_files f ON f.tenant_id=d.tenant_id AND f.id=d.file_id WHERE d.tenant_id=$1 AND d.id=$2`, [a.tenantId, documentId])).rows[0]!);
+    });
+  }
+
+  /** HR turns a document down with a note the employee reads (blurred, wrong paper, expired). The file stays on record. */
+  async reject(a: RequestAuth, documentId: string, body: unknown): Promise<DocumentView> {
+    const b = rejectDocument.parse(body);
+    return this.db.run(ctxOf(a, b.note), async (c) => {
+      const d = (await c.query<{ employee_id: string; document_type: string; title: string | null }>('SELECT employee_id, document_type, title FROM employee_documents WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [a.tenantId, documentId])).rows[0];
+      if (!d) throw notFound('document');
+      const e = await employeeFor(c, a, d.employee_id, 'employee.update');
+      await c.query('UPDATE employee_documents SET rejected_at=now(), rejected_by=$3, review_note=$4, verified_at=NULL, verified_by=NULL WHERE tenant_id=$1 AND id=$2', [a.tenantId, documentId, a.userId, b.note]);
+      await this.audit.record(c, a, 'document.reject', 'employee_documents', documentId, null, { note: b.note }, b.note);
+      const userId = (e as { user_id?: string | null }).user_id ?? null;
+      if (userId && userId !== a.userId) {
+        await notify(c, { tenantId: a.tenantId, userIds: [userId], eventKey: 'document.rejected', title: `Please upload again: ${d.title ?? d.document_type.replace(/_/g, ' ')}`, body: b.note,
+          data: { documentId }, dedupeKey: `document-rejected:${documentId}:${Date.now()}` });
+      }
       return view((await c.query(`SELECT ${COLS} FROM employee_documents d JOIN stored_files f ON f.tenant_id=d.tenant_id AND f.id=d.file_id WHERE d.tenant_id=$1 AND d.id=$2`, [a.tenantId, documentId])).rows[0]!);
     });
   }

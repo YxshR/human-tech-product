@@ -156,7 +156,7 @@ describe('stored exports', () => {
   });
   it('is gated by export permissions per report', async () => {
     expect((await call('post', 'pl-e1', T, '/exports', { reportKey: 'headcount' })).status).toBe(403);
-    expect((await hr('post', '/exports', { reportKey: 'hiring_funnel' })).status).toBe(403);       // HR lacks candidate.read
+    expect((await hr('post', '/exports', { reportKey: 'candidates' })).status).toBe(403);       // HR reads candidates but may not export them
     expect((await call('post', 'pl-rec', T, '/exports', { reportKey: 'candidates' })).status).toBe(201);
     expect((await hr('post', '/exports', { reportKey: 'nope' })).status).toBe(422);
     expect((await hr('post', '/exports', { reportKey: 'attendance_summary' })).status).toBe(422);   // missing range

@@ -1,10 +1,10 @@
-import { ACTIVITY_TYPES, CANDIDATE_STAGES, EMPLOYMENT_TYPES, INTERVIEW_OUTCOMES, type ActivityView, type BranchView, type CandidateFieldView, type CandidateView, type InterviewView, type JobView, type StageHistoryView } from '@convoy/contracts';
+import { ACTIVITY_TYPES, CANDIDATE_STAGES, EMPLOYMENT_TYPES, INTERVIEW_OUTCOMES, type ActivityView, type BranchView, type CandidateFieldView, type PrivacyNoticesView, type CandidateView, type InterviewView, type JobView, type StageHistoryView } from '@convoy/contracts';
 import { CallStatusSelect } from '@/components/call-status';
 import { CALL_LABEL } from '@/lib/call-labels';
 import { interviewFields } from '../../interview-fields';
 import { CustomTab } from '../../../employees/[id]/custom-tab';
 import { can, load, loadOr404, options, today, type PageProps } from '@/lib/data';
-import { Avatar, ActionButton, ActionForm, Card, Details, Empty, KV, Page, Pill, Table, Tabs, dash, fmtDateTime, humanize, inr, type FieldSpec, NoAccess } from '@/components/ui';
+import { Avatar, ActionButton, ActionForm, Callout, Card, Details, Empty, KV, Page, Pill, Table, Tabs, dash, fmtDate, fmtDateTime, humanize, inr, type FieldSpec, NoAccess } from '@/components/ui';
 
 export const metadata = { title: 'Candidate' };
 const TABS: Array<[string, string]> = [['overview', 'Overview'], ['interviews', 'Interviews'], ['activity', 'Calls & notes'], ['history', 'Stage history'], ['custom', 'Custom fields']];
@@ -38,24 +38,43 @@ async function Overview({ c, back }: { c: CandidateView; back: string }) {
   const L = (key: string, builtIn: string) => sheet.get(key)?.label ?? builtIn;
   const on = (key: string) => sheet.get(key)?.visible ?? true;
   const must = (key: string) => sheet.get(key)?.required ?? false;
+  const notice = (await load<PrivacyNoticesView>('/privacy-notices'))?.candidateNotice ?? null;
   return (
     <>
       <Card title="Details" wide>
         <KV items={[
           ...([
             ['email', L('email', 'Email'), dash(c.email), c.email], ['phone', L('phone', 'Phone'), dash(c.phone), c.phone], ['city', L('city', 'Location'), dash(c.city), c.city], ['source', L('source', 'Source'), dash(c.source), c.source],
-            ['roleTitle', L('roleTitle', 'Profile / role'), dash(c.roleTitle), c.roleTitle], ['skills', L('skills', 'Skills'), c.skills.join(', ') || '—', c.skills.length ? c.skills : null], ['qualification', L('qualification', 'Qualification'), dash(c.qualification), c.qualification],
+            ['roleTitle', L('roleTitle', 'Profile / role'), dash(c.roleTitle), c.roleTitle], ['skills', L('skills', 'Skills'), c.skills.join(', ') || '—', c.skills.length ? c.skills : null], ['languages', L('languages', 'Languages'), c.languages.join(', ') || '—', c.languages.length ? c.languages : null], ['qualification', L('qualification', 'Qualification'), dash(c.qualification), c.qualification],
             ['totalExperienceMonths', L('totalExperienceMonths', 'Experience'), c.totalExperienceMonths === null ? '—' : `${Math.floor(c.totalExperienceMonths / 12)}y ${c.totalExperienceMonths % 12}m`, c.totalExperienceMonths],
             ['noticePeriodDays', L('noticePeriodDays', 'Notice period'), c.noticePeriodDays === null ? '—' : `${c.noticePeriodDays} days`, c.noticePeriodDays],
           ] as Array<[string, string, string, unknown]>).filter(([k, , , v]) => on(k) || (v !== null && v !== undefined && v !== '')).map(([, label, shown]) => [label, shown] as [string, string]),
           ['Last call', c.lastCalledAt ? `${CALL_LABEL[c.callStatus]}, ${fmtDateTime(c.lastCalledAt)}` : 'Not called yet'],
           [L('jobRequirementId', 'Job description'), job ? <a key="j" href={`/recruitment/jobs/${job.id}`}>{job.title}</a> : '—'],
           [L('nextFollowUpAt', 'Next follow-up'), c.nextFollowUpAt ? fmtDateTime(c.nextFollowUpAt) : '—'], ['Tags', c.tags.join(', ') || '—'],
+          ...(notice || c.consentAt ? [['Consent', c.consentAt ? `Recorded ${fmtDateTime(c.consentAt)}` : 'Not recorded yet'] as [string, string]] : []),
           ...(c.currentCtc !== undefined ? [['Current CTC (yearly)', c.currentCtc ? inr(c.currentCtc) : '—'] as [string, string], ['Expected CTC (yearly)', c.expectedCtc ? inr(c.expectedCtc) : '—'] as [string, string]] : []),
           ...(c.closureReason ? [['Closed because', c.closureReason] as [string, string]] : []),
+          ...(c.leftOn ? [['Left the placement', `${fmtDate(c.leftOn)}${c.leftReason ? `: ${c.leftReason}` : ''}`] as [string, string]] : []),
         ]} />
         {c.convertedEmployeeId && <p><a href={`/employees/${c.convertedEmployeeId}`}>Open the employee record →</a></p>}
       </Card>
+      {c.stage === 'joined' && !c.leftOn && stage && (
+        <Card title="Left the placement" desc="Record it if this person left after joining. An incentive for this placement that is still waiting for its eligibility date is cancelled, and the recruiter is told. An incentive already eligible, approved or paid is not touched.">
+          <Details summary="This person has left">
+            <ActionForm path={`${p}/placement-ended`} back={back} ok="Recorded. Incentives still waiting for their date were cancelled." button="Record" tone="danger" fields={[
+              { name: 'd:leftOn', label: 'Last day', kind: 'date', required: true, value: today(), max: today() },
+              { name: 's:reason', label: 'Why', required: true, maxLength: 300, placeholder: 'For example: resigned in the first month' },
+            ]} />
+          </Details>
+        </Card>
+      )}
+      {notice && !c.consentAt && !c.archived && update && (
+        <Card title="Consent" desc="Tell the candidate this, then record that they agreed. It is recorded once, with your name and the time.">
+          <Callout tone="plain">{notice}</Callout>
+          <ActionButton path={`${p}/consent`} back={back} ok="Consent recorded" button="The candidate was told and agreed" />
+        </Card>
+      )}
       {stage && !c.archived && !c.convertedEmployeeId && (
         <Card title="Move to a stage">
           <ActionForm path={`${p}/stage`} back={back} ok="Stage changed" button="Move" fields={[
@@ -74,14 +93,19 @@ async function Overview({ c, back }: { c: CandidateView; back: string }) {
               ['firstName', { name: 's:firstName', label: L('firstName', 'First name'), value: c.firstName, required: true }], ['lastName', { name: 's:lastName', label: L('lastName', 'Last name'), value: c.lastName ?? '' }],
               ['email', { name: 'z:email', label: L('email', 'Email'), kind: 'email', value: c.email ?? '' }], ['phone', { name: 'z:phone', label: L('phone', 'Phone'), kind: 'tel', value: c.phone ?? '' }],
               ['city', { name: 's:city', label: L('city', 'Location'), value: c.city ?? '' }], ['roleTitle', { name: 's:roleTitle', label: L('roleTitle', 'Profile / role'), value: c.roleTitle ?? '' }],
-              ['skills', { name: 'l:skills', label: L('skills', 'Skills'), value: c.skills.join(', '), hint: 'Separate with commas.' }], ['qualification', { name: 's:qualification', label: L('qualification', 'Qualification'), value: c.qualification ?? '' }],
+              ['skills', { name: 'l:skills', label: L('skills', 'Skills'), value: c.skills.join(', '), hint: 'Separate with commas.' }], ['languages', { name: 'l:languages', label: L('languages', 'Languages'), value: c.languages.join(', '), hint: 'Separate with commas.' }], ['qualification', { name: 's:qualification', label: L('qualification', 'Qualification'), value: c.qualification ?? '' }],
               ['noticePeriodDays', { name: 'n:noticePeriodDays', label: `${L('noticePeriodDays', 'Notice period')} (days)`, kind: 'number', value: c.noticePeriodDays }],
             ] as Array<[string, FieldSpec]>).filter(([k]) => on(k)).map(([k, f]) => ({ ...f, required: f.required || must(k) })),
             { name: 'd:availableFrom', label: 'Available from', kind: 'date', value: c.availableFrom },
           ]} />
         </Card>
       )}
-      {salary && !c.archived && (
+      {salary && !update && (
+        <Card title="Compensation (yearly ₹)">
+          <KV items={[['Current CTC', c.currentCtc ? inr(c.currentCtc) : '—'], ['Expected CTC', c.expectedCtc ? inr(c.expectedCtc) : '—']]} />
+        </Card>
+      )}
+      {salary && update && !c.archived && (
         <Card title="Compensation (yearly ₹)">
           <ActionForm method="PUT" path={`${p}/compensation`} back={back} ok="Compensation saved" button="Save" fields={[
             { name: 'z:currentCtc', label: 'Current CTC', value: c.currentCtc ?? '', hint: 'e.g. 600000.00' }, { name: 'z:expectedCtc', label: 'Expected CTC', value: c.expectedCtc ?? '' },
@@ -140,15 +164,24 @@ async function Interviews({ c, back }: { c: CandidateView; back: string }) {
 
 async function Activity({ c, back }: { c: CandidateView; back: string }) {
   const rows = await load<ActivityView[]>(`/candidates/${c.id}/activities`);
-  const update = await can('candidate.update');
+  const [update, correct] = await Promise.all([can('candidate.update'), can('candidate.correct_call')]);
+  const local = (iso: string) => new Date(Date.parse(iso) + 5.5 * 3_600_000).toISOString().slice(0, 16);
   if (rows === null) return <NoAccess what="this section" />;
   return (
     <>
       <Card wide>
         <Table rows={rows} cols={[
-          { h: 'When', c: (a) => fmtDateTime(a.createdAt) }, { h: 'Type', c: (a) => humanize(a.type) }, { h: 'Note', c: (a) => a.body },
+          { h: 'When', c: (a) => <>{fmtDateTime(a.createdAt)}{a.timeCorrected && <> <Pill tone="info">time corrected</Pill></>}</> }, { h: 'Type', c: (a) => humanize(a.type) }, { h: 'Note', c: (a) => a.body },
           { h: 'Follow-up', c: (a) => (a.dueAt ? <>{fmtDateTime(a.dueAt)} {a.completedAt ? <Pill tone="ok">done</Pill> : <Pill tone="warn">open</Pill>}</> : '') },
           { h: '', c: (a) => update && a.type === 'follow_up' && !a.completedAt && <ActionButton path={`/candidate-activities/${a.id}/complete`} back={back} ok="Follow-up completed" button="Complete" /> },
+          ...(correct && !c.archived ? [{ h: '', c: (a: ActivityView) => a.type === 'call' && (
+            <Details summary="Correct the time">
+              <ActionForm path={`/candidate-activities/${a.id}/correct-time`} back={back} ok="Call time corrected" button="Save" fields={[
+                { name: 't:at', label: 'When the call really happened', kind: 'datetime-local', required: true, value: local(a.createdAt), hint: 'India time. Not in the future.' },
+                { name: 's:reason', label: 'Why is it being corrected?', required: true, maxLength: 300, hint: 'The time the system recorded is kept, and the change is on the audit log.' },
+              ]} />
+            </Details>
+          ) }] : []),
         ]} empty="No activity yet." />
       </Card>
       {update && !c.archived && (

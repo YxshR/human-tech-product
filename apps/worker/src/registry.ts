@@ -1,6 +1,7 @@
 import { JobRunner, PermanentJobError } from '@convoy/jobs';
 import { z } from 'zod';
 import { registerInvitation } from './handlers/invitation';
+import { registerNotifications } from './handlers/notifications';
 import { registerPayroll } from './handlers/payroll';
 import { registerScheduled } from './handlers/scheduled';
 import type { Deps } from './handlers/types';
@@ -21,5 +22,6 @@ export function registerHandlers(runner: JobRunner, deps: Deps): JobRunner {
   registerInvitation(runner, deps);
   registerPayroll(runner, deps);
   registerScheduled(runner, deps);
+  registerNotifications(runner, deps);
   return runner;
 }

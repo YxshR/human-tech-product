@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { ORG_RESOURCES, OrgResource, holidayQuery } from '@convoy/contracts';
 import { RequirePermission } from '../auth/decorators';
@@ -28,6 +28,11 @@ export class OrgController {
   async update(@Req() req: Request, @Param('resource') r: string, @Param('id', uuidParam) id: string, @Body() body: unknown) {
     return { data: await this.svc.updateItem(req.auth!, resource(r), id, body) };
   }
+
+  @Get('teams') @RequirePermission('org.read')
+  async teams(@Req() req: Request) { return { data: await this.svc.teams(req.auth!) }; }
+  @Put('teams/:id/lead') @RequirePermission('org.manage')
+  async setLead(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.setTeamLead(req.auth!, id, body) }; }
 
   @Get('branches') @RequirePermission('branch.read')
   async branches(@Req() req: Request, @Query('includeArchived') inc?: string) {

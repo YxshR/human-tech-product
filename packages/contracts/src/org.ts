@@ -10,6 +10,9 @@ export type OrgResource = (typeof ORG_RESOURCES)[number];
 
 export const createOrgItem = z.object({ code, name }).strict();
 export const updateOrgItem = z.object({ name: name.optional(), status: z.enum(ORG_STATUSES).optional() }).strict();
+/** A team is a department with, optionally, a lead. */
+export type TeamView = { id: string; code: string; name: string; status: string; leadEmployeeId: string | null; leadName: string | null; members: number };
+export const setTeamLead = z.object({ employeeId: z.string().uuid().nullable() }).strict();
 export type OrgItemView = { id: string; code: string; name: string; status: (typeof ORG_STATUSES)[number] };
 
 export const createBranch = z.object({

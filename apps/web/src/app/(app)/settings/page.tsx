@@ -91,6 +91,7 @@ async function Fields() {
           { h: 'Field', c: (f) => <><strong>{f.label}</strong><div className="muted">{f.internalKey}</div></> }, { h: 'Appears on', c: (f) => humanize(f.entityType) }, { h: 'Kind of answer', c: (f) => humanize(f.valueType) }, { h: 'Choices', c: (f) => f.options.join(', ') || '—' },
           { h: 'Status', c: (f) => <Pill tone={f.active ? 'ok' : undefined}>{f.active ? 'In use' : 'Hidden'}</Pill> },
           { h: 'Must be filled', c: (f) => (f.required ? <Pill tone="warn">Required</Pill> : <span className="muted">Optional</span>) },
+          { h: 'Search and filter', c: (f) => (f.entityType !== 'candidate' ? <span className="muted">—</span> : [f.searchable && 'Searched', f.filterable && 'Can be filtered'].filter(Boolean).join(' · ') || <span className="muted">Neither</span>) },
           { h: '', c: (f) => manage && (
             <div className="row">
               <ActionButton method="PATCH" path={`/custom-fields/${f.id}`} back={back} ok="Field updated" values={{ 'b:active': String(!f.active) }} button={f.active ? 'Hide' : 'Show'} />
@@ -101,6 +102,10 @@ async function Fields() {
                     hint: `With answers already saved, ${humanize(f.valueType)} can only become ${(SAFE_TYPE_CHANGES[f.valueType as CustomValueType] ?? []).map(humanize).join(' or ') || 'nothing else'}. Any other change is refused: hide this field and add a new one instead. A field nobody has filled in can become anything.` },
                   ...(f.valueType === 'single_select' || f.valueType === 'multi_select' ? [{ name: 'l:options', label: 'Choices', kind: 'textarea' as const, value: f.options.join('\n'), hint: 'One choice per line. Removing a choice does not remove it from answers already saved.' }] : [{ name: 'l:options', label: 'Choices', kind: 'textarea' as const, hint: 'Only needed if you change the kind of answer to single select or multi select. One per line.' }]),
                   { name: 'b:required', label: 'This field must be filled in', kind: 'checkbox', value: f.required },
+                  ...(f.entityType === 'candidate' ? [
+                    { name: 'b:searchable', label: 'Include its answers when someone searches the calling sheet', kind: 'checkbox' as const, value: f.searchable },
+                    { name: 'b:filterable', label: 'Offer it as a filter above the calling sheet', kind: 'checkbox' as const, value: f.filterable },
+                  ] : []),
                 ]} />
               </Details>
             </div>
@@ -114,6 +119,8 @@ async function Fields() {
             { name: 's:entityType', label: 'Appears on', kind: 'select', required: true, options: CUSTOM_ENTITIES.map((e) => [e, humanize(e)]) }, { name: 's:label', label: 'Label people see', required: true, placeholder: 'e.g. Blood group' },
             { name: 's:internalKey', label: 'Internal key', required: true, hint: 'Lowercase letters, digits and _ only, e.g. blood_group. Cannot be changed later.' }, { name: 's:valueType', label: 'Kind of answer', kind: 'select', required: true, options: CUSTOM_VALUE_TYPES.map((t) => [t, humanize(t)]) },
             { name: 'l:options', label: 'Choices', kind: 'textarea', hint: 'Only for single select and multi select. One choice per line.' }, { name: 'b:required', label: 'This field must be filled in', kind: 'checkbox', value: false },
+            { name: 'b:searchable', label: 'Search its answers on the calling sheet (candidate fields only)', kind: 'checkbox', value: false },
+            { name: 'b:filterable', label: 'Offer it as a filter on the calling sheet (candidate fields only)', kind: 'checkbox', value: false },
           ]} />
         </Card>
       )}
@@ -171,7 +178,7 @@ async function Notify({ sp }: { sp: Sp }) {
   const here = (extra: Record<string, string | undefined>) => `/settings?${new URLSearchParams(Object.entries({ tab: 'notify', to: kind, aud: chosen, use: use?.id, ...extra }).filter(([, v]) => v) as Array<[string, string]>).toString()}`;
   return (
     <>
-      <Card title="Send a message" desc="It arrives in each person’s Notifications in the app. First choose who it is for and check how many people that is; then write it. There is no “everyone in the company” option on purpose: send to a branch or a role instead.">
+      <Card title="Send a message" desc="It arrives in each person’s Notifications in the app, and by email as well if you tick that. You can send it now or set a time. First choose who it is for and check how many people that is; then write it. There is no “everyone in the company” option on purpose: send to a branch or a role instead.">
         <nav className="period-tabs" aria-label="Send to">
           {AUDIENCE_TYPES.map((t) => <Link key={t} href={`/settings?tab=notify&to=${t}${use ? `&use=${use.id}` : ''}`} aria-current={kind === t ? 'page' : undefined}>{AUDIENCE_LABEL[t]}</Link>)}
         </nav>
@@ -189,17 +196,24 @@ async function Notify({ sp }: { sp: Sp }) {
             <Callout tone="info" title={`${preview.recipients} ${preview.recipients === 1 ? 'person' : 'people'} will receive this`}><p>{preview.label}. You do not receive your own message unless you send it to yourself.</p></Callout>
             {saved.length > 0 && <p className="muted">Start from a saved message: {saved.map((t, i) => <span key={t.id}>{i > 0 && ' · '}<Link href={here({ use: t.id })}>{t.name}</Link></span>)}{use && <> · <Link href={here({ use: undefined })}>start empty</Link></>}</p>}
             <ActionForm key={use?.id ?? 'empty'} path="/notifications/send" back={back} ok={`Sent to ${preview.recipients} ${preview.recipients === 1 ? 'person' : 'people'}`} button={`Send to ${preview.recipients} ${preview.recipients === 1 ? 'person' : 'people'}`}
-              confirm={`Send this to ${preview.label} (${preview.recipients})? A sent message cannot be taken back.`} values={{ 's:audience.type': kind, 's:audience.id': chosen }} fields={[
+              confirm={`Send this to ${preview.label} (${preview.recipients})? A message sent now cannot be taken back. One with a later time can be cancelled until then.`} values={{ 's:audience.type': kind, 's:audience.id': chosen }} fields={[
                 { name: 's:title', label: 'Title', required: true, maxLength: 120, value: use?.title ?? '' },
                 { name: 's:body', label: 'Message', kind: 'textarea', maxLength: 1000, value: use?.body ?? '' },
+                { name: 'b:email', label: 'Also send it by email', kind: 'checkbox', value: false },
+                { name: 't:sendAt', label: 'Send later, at', kind: 'datetime-local', hint: 'Optional. India time, up to 60 days ahead. Leave empty to send now. The people who are in the group when you press Send are the ones who get it.' },
               ]} />
           </>
         )}
       </Card>
-      <Card wide title="Sent messages" desc="Every message sent from here, who it went to and how many people received it. This record cannot be changed.">
+      <Card wide title="Sent and scheduled messages" desc="Every message sent from here, who it went to and how many people received it. A message waiting for its time can be cancelled; one already sent cannot be changed.">
         <Table rows={sent ?? []} cols={[
-          { h: 'Sent', c: (b) => fmtDateTime(b.createdAt) }, { h: 'Message', c: (b) => <div className="stack"><strong>{b.title}</strong>{b.body && <span className="muted">{b.body}</span>}</div> },
-          { h: 'To', c: (b) => b.audienceLabel }, { h: 'People', right: true, c: (b) => b.recipientCount }, { h: 'Sent by', c: (b) => b.sentBy },
+          { h: 'When', c: (b) => (b.status === 'sent' ? fmtDateTime(b.sendAt ?? b.createdAt) : <div className="stack"><span>{b.sendAt ? fmtDateTime(b.sendAt) : '—'}</span><span className="muted">Written {fmtDateTime(b.createdAt)}</span></div>) },
+          { h: 'Message', c: (b) => <div className="stack"><strong>{b.title}</strong>{b.body && <span className="muted">{b.body}</span>}</div> },
+          { h: 'To', c: (b) => b.audienceLabel }, { h: 'People', right: true, c: (b) => b.recipientCount },
+          { h: 'How', c: (b) => (b.email ? 'In the app and by email' : 'In the app') },
+          { h: 'Status', c: (b) => (b.status === 'sent' ? <Pill tone="ok">Sent</Pill> : b.status === 'scheduled' ? <Pill tone="warn">Waiting for its time</Pill> : <Pill>Cancelled</Pill>) },
+          { h: 'Sent by', c: (b) => b.sentBy },
+          { h: '', c: (b) => b.status === 'scheduled' && <ActionButton path={`/notifications/sent/${b.id}/cancel`} back={back} ok="Message cancelled. Nobody received it." button="Cancel" tone="danger" confirm={`Cancel “${b.title}”? Nobody will receive it.`} /> },
         ]} empty={<Empty icon="bell" title="Nothing sent yet">Messages you send above are listed here.</Empty>} />
       </Card>
       <Card wide title="Saved messages" desc="Messages you send often, kept ready. Saving one sends nothing.">
@@ -214,17 +228,19 @@ async function Notify({ sp }: { sp: Sp }) {
           ]} />
         </Details>
       </Card>
-      <Card wide title="Wording of automatic notifications" desc="Convoy sends these by itself when something happens. You can put each one in your own words. Write {title} where our own title should go and {details} for our own details, for example “HR update: {title}”. Turn your wording off to go back to ours.">
+      <Card wide title="Wording of automatic notifications" desc="Convoy sends these by itself when something happens. You can put each one in your own words. Write {title} where our own title should go and {details} for our own details, for example “HR update: {title}”. Turn your wording off to go back to ours. Tick “also by email” and the person gets that notification in their mailbox too.">
         <Table rows={NOTIFICATION_EVENTS.filter((k) => k !== 'announcement').map((key) => ({ key, t: templates.find((x) => x.eventKey === key) }))} cols={[
           { h: 'Notification', c: (r) => <div className="stack"><strong>{EVENTS[r.key]?.[0] ?? humanize(r.key)}</strong><span className="muted">{EVENTS[r.key]?.[1]}</span></div> },
           { h: 'Wording', c: (r) => (r.t ? <div className="stack"><span>{r.t.title}</span>{r.t.body && <span className="muted">{r.t.body}</span>}</div> : <span className="muted">Convoy’s own</span>) },
           { h: 'Status', c: (r) => (r.t ? (r.t.active ? <Pill tone="ok">Your wording</Pill> : <Pill>Yours, turned off</Pill>) : <span className="muted">Standard</span>) },
+          { h: 'Email', c: (r) => (r.t?.email ? <Pill tone="info">Also by email</Pill> : <span className="muted">App only</span>) },
           { h: '', c: (r) => (
             <Details summary={r.t ? 'Change' : 'Use my own words'}>
               <ActionForm method="PUT" path={`/notification-templates/events/${r.key}`} back={back} ok="Wording saved" button="Save" fields={[
                 { name: 's:title', label: 'Title', required: true, maxLength: 120, value: r.t?.title ?? '{title}', hint: '{title} is replaced by Convoy’s own title.' },
                 { name: 'z:body', label: 'Message', kind: 'textarea', maxLength: 1000, value: r.t?.body ?? '{details}', hint: 'Leave empty to keep Convoy’s own details.' },
                 { name: 'b:active', label: 'Use this wording', kind: 'checkbox', value: r.t?.active ?? true },
+                { name: 'b:email', label: 'Also send this notification by email', kind: 'checkbox', value: r.t?.email ?? false },
               ]} />
             </Details>
           ) },

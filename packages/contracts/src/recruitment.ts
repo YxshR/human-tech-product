@@ -21,6 +21,8 @@ const skills = z.array(z.string().trim().min(1).max(40)).max(30).transform((t) =
 const jdFields = {
   description: z.string().trim().min(1).max(20000), skills, experienceMinMonths: z.number().int().min(0).max(1200), experienceMaxMonths: z.number().int().min(0).max(1200),
   budget: text(100), qualification: text(300),
+  /** The salary on offer as numbers (rupees), for the period given. The free-text budget stays for anything else. */
+  salaryMin: money.refine((v) => !v.startsWith('-'), 'cannot be negative'), salaryMax: money.refine((v) => !v.startsWith('-'), 'cannot be negative'), salaryPeriod: z.enum(['month', 'year']),
 };
 const experienceInOrder = (v: { experienceMinMonths?: number | null; experienceMaxMonths?: number | null }) =>
   v.experienceMinMonths == null || v.experienceMaxMonths == null || v.experienceMaxMonths >= v.experienceMinMonths;
@@ -28,6 +30,7 @@ export const createJob = z.object({
   code, title: text(150), clientId: uuid.optional(), location: text(100).optional(), openings: z.number().int().min(1).max(1000).default(1), ownerUserId: uuid.optional(),
   description: jdFields.description.optional(), skills: jdFields.skills.optional(), experienceMinMonths: jdFields.experienceMinMonths.optional(),
   experienceMaxMonths: jdFields.experienceMaxMonths.optional(), budget: jdFields.budget.optional(), qualification: jdFields.qualification.optional(),
+  salaryMin: jdFields.salaryMin.optional(), salaryMax: jdFields.salaryMax.optional(), salaryPeriod: jdFields.salaryPeriod.optional(),
 }).strict().refine(experienceInOrder, { message: 'maximum experience cannot be below the minimum', path: ['experienceMaxMonths'] });
 export const updateJob = z.object({
   title: text(150).optional(), location: text(100).nullable().optional(), openings: z.number().int().min(1).max(1000).optional(),
@@ -35,6 +38,7 @@ export const updateJob = z.object({
   description: jdFields.description.nullable().optional(), skills: jdFields.skills.optional(), experienceMinMonths: jdFields.experienceMinMonths.nullable().optional(),
   experienceMaxMonths: jdFields.experienceMaxMonths.nullable().optional(), budget: jdFields.budget.nullable().optional(),
   qualification: jdFields.qualification.nullable().optional(),
+  salaryMin: jdFields.salaryMin.nullable().optional(), salaryMax: jdFields.salaryMax.nullable().optional(), salaryPeriod: jdFields.salaryPeriod.optional(),
 }).strict().refine((v) => Object.keys(v).length > 0, 'nothing to update').refine(experienceInOrder, { message: 'maximum experience cannot be below the minimum', path: ['experienceMaxMonths'] });
 
 // ---- daily calling --------------------------------------------------------------------------------------------------
@@ -60,6 +64,8 @@ const candidateFields = {
   totalExperienceMonths: months.optional(), relevantExperienceMonths: months.optional(), noticePeriodDays: z.number().int().min(0).max(365).optional(),
   availableFrom: isoDate.optional(), nextFollowUpAt: when.nullable().optional(), tags: tags.optional(),
   skills: skills.optional(), qualification: text(150).optional(),
+  /** Languages the candidate speaks, as the recruiter typed them. */
+  languages: z.array(z.string().trim().min(1).max(30)).max(15).transform((t) => [...new Set(t)]).optional(),
 };
 const customKey = z.string().regex(/^[a-z][a-z0-9_]{1,40}$/);
 /**
@@ -69,6 +75,8 @@ const customKey = z.string().regex(/^[a-z][a-z0-9_]{1,40}$/);
 export const createCandidate = z.object({
   ...candidateFields, currentCtc: money.optional(), expectedCtc: money.optional(),
   callStatus: z.enum(CALL_STATUSES).optional(), note: z.string().trim().max(1000).optional(), custom: z.record(customKey, z.unknown()).optional(),
+  /** The recruiter told the candidate the company's notice about their details, and the candidate agreed. */
+  consentGiven: z.boolean().optional(),
 }).strict()
   .refine((v) => v.email || v.phone, { message: 'an email or a phone number is required', path: ['email'] })
   .refine((v) => v.relevantExperienceMonths === undefined || v.totalExperienceMonths === undefined || v.relevantExperienceMonths <= v.totalExperienceMonths,
@@ -83,13 +91,38 @@ export const convertCandidate = z.object({
   branchId: uuid, employmentType: z.enum(EMPLOYMENT_TYPES).default('full_time'), joinedAt: isoDate,
   departmentId: uuid.optional(), designationId: uuid.optional(), managerId: uuid.optional(), workEmail: z.string().trim().toLowerCase().email().max(200).optional(),
 }).strict();
+/**
+ * Where a candidate stands, in the four groups the candidates screen shows as tabs. A candidate is in at most one:
+ * interested (said yes on a call, not yet moved on), in process (screening to interview, or on hold), selected (offer or
+ * joined), closed (rejected, withdrawn, or said no on a call). Someone not reached yet is in none of them.
+ */
+export const CANDIDATE_BUCKETS = ['interested', 'in_process', 'selected', 'closed'] as const;
+export type CandidateBucket = (typeof CANDIDATE_BUCKETS)[number];
+/** Hand several candidates to one recruiter in one go. */
+export const bulkAssignCandidates = z.object({ ids: z.array(uuid).min(1).max(100).transform((t) => [...new Set(t)]), recruiterUserId: uuid }).strict();
+export const candidateSummaryQuery = z.object({ mine: z.enum(['true']).optional(), recruiterUserId: uuid.optional() }).strict();
+/** The numbers on top of the candidates screen, and the places and profiles that can be filtered on. */
+export type CandidateSummary = {
+  total: number; thisMonth: number; interested: number; inProcess: number; selected: number; closed: number;
+  cities: string[]; roles: string[];
+};
 export const candidateListQuery = z.object({
+  bucket: z.enum(CANDIDATE_BUCKETS).optional(),
+  /** Exact place and profile, as offered by the summary; experience in months, both ends included. */
+  city: z.string().trim().min(1).max(80).optional(), role: z.string().trim().min(1).max(120).optional(),
+  expMin: z.coerce.number().int().min(0).max(720).optional(), expMax: z.coerce.number().int().min(0).max(720).optional(),
+  /** Include the latest remark (the newest note, or the note written with the last call). */
+  withRemark: z.enum(['true']).optional(),
+  /** A numbered page (1 is the first) instead of a cursor. The answer then carries the total that matches. */
+  page: z.coerce.number().int().min(1).max(100000).optional(),
   q: z.string().trim().max(100).optional(), stage: z.enum(CANDIDATE_STAGES).optional(), clientId: uuid.optional(), jobRequirementId: uuid.optional(),
   recruiterUserId: uuid.optional(), followUpDue: z.enum(['true']).optional(), archived: z.enum(['true']).optional(),
   /** Only candidates whose recruiter is the caller. */
   mine: z.enum(['true']).optional(), callStatus: z.enum(CALL_STATUSES).optional(),
   /** My candidates: marked interested on a call, or already past first contact in the pipeline. */
   pipeline: z.enum(['true']).optional(),
+  /** Narrow to one answer of a custom field the company made filterable. Both are needed. */
+  cfKey: z.string().regex(/^[a-z][a-z0-9_]{1,40}$/).optional(), cfValue: z.string().trim().min(1).max(100).optional(),
   /** Include custom-field values (the caller may see) for the extra columns of the calling sheet. */
   withCustom: z.enum(['true']).optional(),
   /** Called (or, if never called, added) on these days, in the company's time zone. */
@@ -108,15 +141,22 @@ export type JobView = {
   id: string; code: string; title: string; clientId: string | null; location: string | null; openings: number; filled: number; status: string; ownerUserId: string | null; openedAt: string; closedAt: string | null;
   description: string | null; skills: string[]; experienceMinMonths: number | null; experienceMaxMonths: number | null; budget: string | null; activeCandidates: number;
   qualification: string | null;
+  salaryMin: string | null; salaryMax: string | null; salaryPeriod: 'month' | 'year' | null;
 };
 export type CandidateView = {
+  /** A placed person who has since left, and why. */
+  leftOn: string | null; leftReason: string | null;
+  /** When it was recorded that the candidate was told the company's notice and agreed. */
+  consentAt: string | null;
   id: string; candidateCode: string; firstName: string; lastName: string | null; email: string | null; phone: string | null; city: string | null; source: string | null;
   clientId: string | null; jobRequirementId: string | null; roleTitle: string | null; recruiterUserId: string | null;
   totalExperienceMonths: number | null; relevantExperienceMonths: number | null; noticePeriodDays: number | null; availableFrom: string | null;
   stage: CandidateStage; nextFollowUpAt: string | null; closureReason: string | null; tags: string[]; convertedEmployeeId: string | null; archived: boolean; version: number;
   callStatus: CallStatus; lastCalledAt: string | null; updatedAt: string; createdAt: string;
-  skills: string[]; qualification: string | null;
+  skills: string[]; qualification: string | null; languages: string[];
   custom?: Record<string, unknown>;
+  /** The newest note about the candidate. Only present when the list was asked for it. */
+  remark?: string | null;
   currentCtc?: string | null; expectedCtc?: string | null;
 };
 /** The clients and job descriptions the caller attached candidates to most recently, newest first: offered as defaults on the entry form. */
@@ -126,7 +166,7 @@ export type CandidateSuggestions = { clients: Array<{ id: string; name: string; 
 /** Built-in fields of the calling sheet, in their built-in order, with the label people see until the company renames it. */
 export const CANDIDATE_FIELDS = [
   { key: 'firstName', label: 'First name', locked: true }, { key: 'lastName', label: 'Last name' }, { key: 'phone', label: 'Phone' }, { key: 'email', label: 'Email' },
-  { key: 'city', label: 'Location' }, { key: 'roleTitle', label: 'Profile / role' }, { key: 'skills', label: 'Skills' }, { key: 'qualification', label: 'Qualification' },
+  { key: 'city', label: 'Location' }, { key: 'roleTitle', label: 'Profile / role' }, { key: 'skills', label: 'Skills' }, { key: 'languages', label: 'Languages' }, { key: 'qualification', label: 'Qualification' },
   { key: 'totalExperienceMonths', label: 'Experience' }, { key: 'noticePeriodDays', label: 'Notice period' }, { key: 'currentCtc', label: 'Current CTC' }, { key: 'expectedCtc', label: 'Expected CTC' },
   { key: 'clientId', label: 'Client' }, { key: 'jobRequirementId', label: 'Job description' }, { key: 'source', label: 'Source' },
   { key: 'callStatus', label: 'Call status' }, { key: 'note', label: 'Notes' }, { key: 'nextFollowUpAt', label: 'Follow-up' },
@@ -150,13 +190,15 @@ export type CandidateFieldView = {
   column: boolean;
 };
 /** Columns each table starts with until the company chooses its own. */
-export const CALLING_TABLE_DEFAULT: readonly string[] = ['phone', 'roleTitle', 'totalExperienceMonths', 'noticePeriodDays', 'callStatus'];
+export const CALLING_TABLE_DEFAULT: readonly string[] = ['phone', 'city', 'languages', 'roleTitle', 'totalExperienceMonths', 'currentCtc', 'expectedCtc', 'noticePeriodDays', 'callStatus'];
 export const PIPELINE_TABLE_DEFAULT: readonly string[] = ['jobRequirementId', 'clientId', 'callStatus', 'nextFollowUpAt'];
 /** Fields that are part of the entry form only. */
 export const FORM_ONLY_FIELDS: readonly string[] = ['firstName', 'lastName', 'note'];
 
 export type StageHistoryView = { id: string; fromStage: string | null; toStage: string; reason: string | null; actorUserId: string | null; changedAt: string };
-export type ActivityView = { id: string; type: string; body: string; dueAt: string | null; completedAt: string | null; createdBy: string | null; createdAt: string };
+/** Correcting when a logged call really happened. Never in the future; always with a reason. */
+export const correctCallTime = z.object({ at: when, reason: text(300) }).strict();
+export type ActivityView = { /** The time of this call was corrected by an authorised person. */ timeCorrected: boolean; id: string; type: string; body: string; dueAt: string | null; completedAt: string | null; createdBy: string | null; createdAt: string };
 
 // ---- interviews -----------------------------------------------------------------------------------------------------
 export const INTERVIEW_MODES = ['video', 'phone', 'in_person'] as const;
@@ -231,26 +273,53 @@ export const recordEarning = z.object({
 export const payEarning = z.object({ paidOn: isoDate }).strict();
 /** The company's own incentive rule: how many days after joining a placement incentive becomes eligible. */
 export const INCENTIVE_APPLIES_TO = ['client', 'in_house', 'both'] as const;
+/** A policy is written as a draft, made active, and retired when it ends. Only an active policy records anything. */
+export const RULE_STATUSES = ['draft', 'active', 'retired'] as const;
+export type RuleStatus = (typeof RULE_STATUSES)[number];
+/** What the saved policy would have done over the last `days` days: how many closures it covers and what they add up to. */
+export type IncentivePreview = { days: number; closures: number; total: string };
 export const setIncentiveRules = z.object({
   eligibilityDays: z.number().int().min(0).max(730).optional(),
   /** A fixed incentive recorded by itself for every closure from a date onwards. It is still approved by a person. */
   auto: z.object({
-    enabled: z.boolean(), amount: money.refine((v) => !v.startsWith('-') && /[1-9]/.test(v), 'must be more than zero'), appliesTo: z.enum(INCENTIVE_APPLIES_TO), effectiveFrom: isoDate,
+    /** `status` says where the policy stands. `enabled` is the older way to say it: true is active, false is a draft. */
+    enabled: z.boolean().optional(), status: z.enum(RULE_STATUSES).optional(),
+    amount: money.refine((v) => !v.startsWith('-') && /[1-9]/.test(v), 'must be more than zero'), appliesTo: z.enum(INCENTIVE_APPLIES_TO), effectiveFrom: isoDate,
     /** The last joining date covered. Left out or null: until the policy is switched off. */
     effectiveTo: isoDate.nullable().optional(),
   }).strict().refine((v) => !v.effectiveTo || v.effectiveTo >= v.effectiveFrom, { message: 'cannot be before the start date', path: ['effectiveTo'] }).optional(),
 }).strict().refine((v) => v.eligibilityDays !== undefined || v.auto !== undefined, 'nothing to update');
 export type IncentiveRules = {
   eligibilityDays: number;
-  auto: { enabled: boolean; amount: string; appliesTo: (typeof INCENTIVE_APPLIES_TO)[number]; effectiveFrom: string; effectiveTo: string | null } | null;
+  auto: { status: RuleStatus; enabled: boolean; amount: string; appliesTo: (typeof INCENTIVE_APPLIES_TO)[number]; effectiveFrom: string; effectiveTo: string | null } | null;
 };
 export const voidEarning = z.object({ reason: text(300) }).strict();
 export type EarningView = {
   id: string; userId: string; kind: string; amount: string; currency: string; earnedOn: string; title: string; note: string | null; status: EarningStatus; voidReason: string | null; createdAt: string;
   candidateId: string | null; candidateName: string | null; eligibleOn: string | null; approvedAt: string | null; paidOn: string | null;
   /** Typed in by a person, or made by the company's incentive policy when the candidate joined. */
-  source: 'manual' | 'policy';
+  /** Also: made when a task that carries a bonus was finished, or by a bonus or reward rule. */
+  source: 'manual' | 'policy' | 'task' | 'rule';
 };
+
+// ---- bonus and reward rules ---------------------------------------------------------------------------------------------
+/** "Reach `threshold` closures in a `period` and `amount` is recorded as a bonus or reward." A person still approves it. */
+export const saveRewardRule = z.object({
+  name: text(100), kind: z.enum(['bonus', 'reward']).default('reward'), period: z.enum(PERIODS), threshold: z.number().int().min(1).max(10000),
+  amount: money.refine((v) => !v.startsWith('-') && /[1-9]/.test(v), 'must be more than zero'), effectiveFrom: isoDate, status: z.enum(['draft', 'active']).default('draft'),
+}).strict();
+/** A draft can be reworded; a live rule can only be retired (its terms stay as people were promised them). */
+export const updateRewardRule = z.object({
+  name: text(100).optional(), kind: z.enum(['bonus', 'reward']).optional(), period: z.enum(PERIODS).optional(), threshold: z.number().int().min(1).max(10000).optional(),
+  amount: money.refine((v) => !v.startsWith('-') && /[1-9]/.test(v), 'must be more than zero').optional(), effectiveFrom: isoDate.optional(), status: z.enum(RULE_STATUSES).optional(),
+}).strict().refine((v) => Object.keys(v).length > 0, 'nothing to update');
+export type RewardRuleView = {
+  id: string; name: string; kind: 'bonus' | 'reward'; period: Period; threshold: number; amount: string; status: RuleStatus; effectiveFrom: string;
+  /** How many recruiters have already reached the number in the period that is running now: what the rule would do if it were live. */
+  qualifyNow: number; periodFrom: string; periodTo: string;
+};
+/** A placed person left. An incentive still waiting for its eligibility date after that day is cancelled. */
+export const placementEnded = z.object({ leftOn: isoDate, reason: text(300) }).strict();
 
 // ---- my recruiting report -----------------------------------------------------------------------------------------------
 export const recruiterReportQuery = z.object({ period: z.enum(PERIODS).default('month'), userId: uuid.optional(), on: isoDate.optional() }).strict();
@@ -277,12 +346,22 @@ export type MyTaskItem = {
   assignedBy: string | null;
   /** A task given to you that you have said you are working on. */
   inProgress: boolean;
+  /** The file you handed in with it, and the bonus it carries, for a task someone gave you. */
+  attachmentName?: string | null; bonusAmount?: string | null;
 };
 /** A task given to someone else. */
 export const assignTask = z.object({
   userId: uuid, title: text(200), notes: z.string().trim().max(2000).optional(), dueAt: when.optional(), priority: z.enum(TASK_PRIORITIES).default('normal'),
   /** The candidate the task is about, if any. */
   candidateId: uuid.optional(),
+  /** The employee the task is about, if any. */
+  employeeId: uuid.optional(),
+  /** A bonus for finishing it. Recorded as a pending bonus when the person finishes with a note; a person still approves it. */
+  bonusAmount: money.refine((v) => !v.startsWith('-') && /[1-9]/.test(v), 'must be more than zero').optional(),
+}).strict();
+/** A file handed in with a task (PDF, JPG or PNG). The bytes are then sent to the returned path. */
+export const declareTaskFile = z.object({
+  filename: text(150), contentType: z.enum(['application/pdf', 'image/jpeg', 'image/png']), sizeBytes: z.number().int().positive(), sha256: z.string().regex(/^[0-9a-f]{64}$/),
 }).strict();
 /** Changing a given task. A new person (userId) reassigns it; a null due date removes the date. */
 export const updateAssignedTask = z.object({
@@ -290,11 +369,39 @@ export const updateAssignedTask = z.object({
 }).strict().refine((v) => Object.keys(v).length > 0, 'nothing to update');
 export const cancelTask = z.object({ reason: text(300) }).strict();
 export const completeTask = z.object({ note: z.string().trim().max(1000).optional() }).strict();
-export const assignedTaskQuery = z.object({ scope: z.enum(['mine', 'all']).default('mine'), status: z.enum(['open', 'in_progress', 'overdue', 'done', 'cancelled']).optional(), userId: uuid.optional() }).strict();
-export type TaskAssignee = { userId: string; name: string };
+export const assignedTaskQuery = z.object({ scope: z.enum(['mine', 'all']).default('mine'), status: z.enum(['open', 'in_progress', 'overdue', 'done', 'cancelled']).optional(), userId: uuid.optional(),
+  /** Only tasks given to people in this team (department). */
+  departmentId: uuid.optional() }).strict();
+/** `level`: how senior the person is for giving tasks (4 company administrators, 3 HR, 2 managers, 1 staff). */
+export type TaskAssignee = { userId: string; name: string; level: number };
+
+// ---- who may give tasks to whom -------------------------------------------------------------------------------------
+/** Who a role can reach at all: everyone, the people in its branches, its own team (its department and the people who report to it), or nobody. */
+export const TASK_REACH = ['everyone', 'branch', 'team', 'none'] as const;
+/** How senior the other person may be: anyone, the same level or below, or only below. */
+export const TASK_UP_TO = ['anyone', 'same_or_below', 'below'] as const;
+/** Seniority for giving tasks. A role not listed here (recruiter, employee, finance, a role the company made) is staff: 1. */
+export const TASK_ROLE_LEVEL: Record<string, number> = { company_admin: 4, hr_admin: 3, store_manager: 2, department_manager: 2 };
+export const TASK_LEVEL_NAME: Record<number, string> = { 4: 'Company administrators', 3: 'HR', 2: 'Managers', 1: 'Staff' };
+export const taskLevelOf = (roleKeys: readonly string[]): number => Math.max(1, ...roleKeys.map((k) => TASK_ROLE_LEVEL[k] ?? 1));
+export type TaskRule = { reach: (typeof TASK_REACH)[number]; upTo: (typeof TASK_UP_TO)[number] };
+/** The rule each role starts with, until a company administrator changes it. */
+export const TASK_RULE_DEFAULT: Record<string, TaskRule> = {
+  company_admin: { reach: 'everyone', upTo: 'anyone' }, hr_admin: { reach: 'everyone', upTo: 'same_or_below' },
+  store_manager: { reach: 'branch', upTo: 'below' }, department_manager: { reach: 'team', upTo: 'below' },
+};
+/** For any other role that has been allowed to give tasks. */
+export const TASK_RULE_FALLBACK: TaskRule = { reach: 'team', upTo: 'same_or_below' };
+export const setTaskRule = z.object({ reach: z.enum(TASK_REACH), upTo: z.enum(TASK_UP_TO) }).strict();
+/** `custom`: the company changed it. `locked`: a company administrator can always give a task to anyone. */
+export type TaskRuleView = TaskRule & { roleKey: string; roleName: string; level: number; custom: boolean; locked: boolean };
 /** A task the caller gave to someone, and where it stands. */
 export type AssignedTaskView = {
   id: string; userId: string; assigneeName: string; title: string; notes: string | null; dueAt: string | null; priority: string;
   status: 'open' | 'in_progress' | 'overdue' | 'done' | 'cancelled'; completedAt: string | null; assignedAt: string;
   assignedByUserId: string; assignedByName: string; completionNote: string | null; cancelReason: string | null; candidateId: string | null;
+  employeeId: string | null; employeeName: string | null;
+  /** The name of the file handed in with the task, once it has arrived. */
+  attachmentName: string | null;
+  bonusAmount: string | null;
 };

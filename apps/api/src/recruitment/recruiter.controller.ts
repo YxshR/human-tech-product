@@ -67,6 +67,10 @@ export class RecruiterController {
   // tasks given to other people
   @Get('tasks/assignees') @RequirePermission('task.assign')
   async assignees(@Req() req: Request) { return { data: await this.svc.assignees(req.auth!) }; }
+  @Get('tasks/rules') @RequirePermission('task.assign', 'task.manage_rules')
+  async taskRules(@Req() req: Request) { return { data: await this.svc.taskRules(req.auth!) }; }
+  @Put('tasks/rules/:key') @RequirePermission('task.manage_rules')
+  async setTaskRule(@Req() req: Request, @Param('key') key: string, @Body() body: unknown) { return { data: await this.svc.setTaskRule(req.auth!, key, body) }; }
   @Get('tasks/assigned') @RequirePermission('task.assign', 'task.manage_all')
   async assigned(@Req() req: Request, @Query() query: Record<string, string>) { return { data: await this.svc.assignedTasks(req.auth!, query) }; }
   @Post('tasks/assigned') @HttpCode(201) @RequirePermission('task.assign')
@@ -79,6 +83,14 @@ export class RecruiterController {
   // the company's incentive rule
   @Get('incentive-rules') @RequirePermission('candidate.read', 'recruiter.read_performance', 'recruiter.manage_performance')
   async incentiveRules(@Req() req: Request) { return { data: await this.svc.incentiveRules(req.auth!) }; }
+  @Get('incentive-rules/preview') @RequirePermission('recruiter.manage_performance')
+  async incentivePreview(@Req() req: Request) { return { data: await this.svc.incentivePreview(req.auth!) }; }
+  @Get('reward-rules') @RequirePermission('candidate.read', 'recruiter.read_performance', 'recruiter.manage_performance')
+  async rewardRules(@Req() req: Request) { return { data: await this.svc.rewardRules(req.auth!) }; }
+  @Post('reward-rules') @HttpCode(201) @RequirePermission('recruiter.manage_performance')
+  async saveRewardRule(@Req() req: Request, @Body() body: unknown) { return { data: await this.svc.saveRewardRule(req.auth!, body) }; }
+  @Patch('reward-rules/:id') @RequirePermission('recruiter.manage_performance')
+  async updateRewardRule(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.updateRewardRule(req.auth!, id, body) }; }
   @Put('incentive-rules') @RequirePermission('recruiter.manage_performance')
   async setIncentiveRules(@Req() req: Request, @Body() body: unknown) { return { data: await this.svc.setIncentiveRules(req.auth!, body) }; }
 }

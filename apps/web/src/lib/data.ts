@@ -5,7 +5,7 @@ import { api, ApiFailure } from './api';
 
 export type Sp = { ok?: string; error?: string; tab?: string; cursor?: string; q?: string; status?: string; [k: string]: string | undefined };
 export type PageProps<P = Record<string, never>> = { params: Promise<P>; searchParams: Promise<Sp> };
-export interface Paged<T> { data: T[]; page: { nextCursor: string | null; limit: number } }
+export interface Paged<T> { data: T[]; page: { nextCursor: string | null; limit: number; total?: number } }
 
 export const myself = cache(async (): Promise<{ permissions: string[]; employeeId: string | null }> => {
   const r = await api<{ data: { permissions: string[]; employeeId?: string | null } }>('/me/permissions').catch(() => ({ data: { permissions: [] as string[], employeeId: null } }));
@@ -33,10 +33,10 @@ export async function load<T>(path: string, query?: Record<string, string | unde
     throw e;
   }
 }
-export async function loadPaged<T>(path: string, query?: Record<string, string | undefined>): Promise<{ rows: T[]; next: string | null } | null> {
+export async function loadPaged<T>(path: string, query?: Record<string, string | undefined>): Promise<{ rows: T[]; next: string | null; total: number | null } | null> {
   try {
     const r = await api<Paged<T>>(path, { query });
-    return { rows: r.data, next: r.page?.nextCursor ?? null };
+    return { rows: r.data, next: r.page?.nextCursor ?? null, total: r.page?.total ?? null };
   } catch (e) {
     if (e instanceof ApiFailure && (e.status === 403 || e.status === 404 || isNoEmployee(e))) return null;
     throw e;

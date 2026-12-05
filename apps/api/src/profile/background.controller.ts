@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { RequirePermission } from '../auth/decorators';
 import { uuidParam } from '../common/params';
@@ -16,6 +16,8 @@ export class BackgroundController {
   async assets(@Req() req: Request, @Param('id', uuidParam) id: string) { return { data: await this.svc.listAssets(req.auth!, id) }; }
   @Post('employees/:id/assets') @HttpCode(201) @RequirePermission('asset.manage')
   async issue(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.issueAsset(req.auth!, id, body) }; }
+  @Patch('assets/:id') @RequirePermission('asset.manage')
+  async changeAsset(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.updateAsset(req.auth!, id, body) }; }
   @Post('assets/:id/return') @HttpCode(200) @RequirePermission('asset.manage')
   async giveBack(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.returnAsset(req.auth!, id, body) }; }
   @Post('assets/:id/acknowledge') @HttpCode(200) @RequirePermission('profile.read_own')

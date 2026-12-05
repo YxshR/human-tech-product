@@ -103,7 +103,10 @@ export type PendingBankView = { id: string; employeeId: string; employeeNumber: 
 export type DocumentView = {
   id: string; employeeId: string; documentType: string; title: string | null; filename: string | null; contentType: string; sizeBytes: number; status: string; verifiedAt: string | null; expiresOn: string | null; createdAt: string;
   educationId: string | null; previousEmploymentId: string | null;
+  /** HR's check of the document itself (not the file scan): waiting, verified, or turned down with a note. */
+  review: 'pending' | 'verified' | 'rejected'; reviewNote: string | null;
 };
+export const rejectDocument = z.object({ note: text(500) }).strict();
 export type TemplateView = { id: string; code: string; phase: string; title: string; description: string | null; ownerRoleKey: string | null; dueOffsetDays: number; required: boolean; active: boolean; displayOrder: number };
 export type TaskView = { id: string; employeeId: string; phase: string; title: string; ownerUserId: string | null; dueDate: string | null; required: boolean; status: string; completedBy: string | null; completedAt: string | null; waiverReason: string | null };
 export type ExitView = { id: string; employeeId: string; status: string; resignationDate: string | null; lastWorkingDate: string; reasonCode: string | null; reasonNotes: string | null; accessRevokedAt: string | null; finalSettlementStatus: string; initiatedBy: string | null };
@@ -119,13 +122,19 @@ export const issueAsset = z.object({
   iccid: z.string().trim().regex(/^[0-9]{18,22}$/, '18 to 22 digits').optional(),
   /** Second IMEI of a dual-SIM phone, and what came with the item (bag, mouse, cable). */
   imei2: z.string().trim().regex(/^[0-9]{14,16}$/, '14 to 16 digits').optional(), accessories: text(200).optional(),
+  /** The day the item should come back, when the company sets one (a loan laptop, a project phone). */
+  dueBackOn: isoDate.optional(),
 }).strict();
+/** Change when an item is due back, or record the day a SIM was switched off. Null clears the date. */
+export const updateAsset = z.object({ dueBackOn: isoDate.nullable().optional(), simDeactivatedOn: isoDate.nullable().optional() }).strict().refine((v) => Object.keys(v).length > 0, 'nothing to update');
 export const returnAsset = z.object({ returnedOn: isoDate, conditionOnReturn: text(200).optional() }).strict();
 export type AssetView = {
   id: string; employeeId: string; assetType: string; description: string | null; serialNumber: string | null; issuedOn: string; conditionOnIssue: string | null;
   returnedOn: string | null; conditionOnReturn: string | null; acknowledgedAt: string | null;
   quantity: number; assetTag: string | null; imei: string | null; simNumber: string | null; simCarrier: string | null; iccid: string | null;
-  imei2: string | null; accessories: string | null;
+  imei2: string | null; accessories: string | null; dueBackOn: string | null; simDeactivatedOn: string | null;
+  /** Not returned, and past the day it was due back. */
+  overdue: boolean;
 };
 
 export const EDUCATION_LEVELS = ['class_10', 'class_12', 'diploma', 'graduation', 'post_graduation', 'doctorate', 'certification', 'other'] as const;

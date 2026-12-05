@@ -33,6 +33,19 @@ export const registerScheduled: Register = (runner) => runner
                jsonb_build_object('earningId', e.id), 'earning-eligible:' || e.id || ':' || ${who}
           FROM recruiter_earnings e
           LEFT JOIN notification_templates tp ON tp.tenant_id=e.tenant_id AND tp.event_key='recruiter.earning_eligible' AND tp.active`;
+      // First the people who did not stay: an in-house hire who has exited, or a placement marked as having left,
+      // before the eligibility date. Their pending incentive is cancelled and the recruiter is told once.
+      await c.query(
+        `WITH v AS (
+           UPDATE recruiter_earnings e SET status='void', void_reason='The person left before completing the eligibility period'
+             FROM candidates k LEFT JOIN employees emp ON emp.tenant_id=k.tenant_id AND emp.id=k.converted_employee_id
+            WHERE e.tenant_id=$1 AND k.tenant_id=e.tenant_id AND k.id=e.candidate_id AND e.status='pending' AND e.kind='incentive' AND e.eligible_on IS NOT NULL
+              AND (k.left_on < e.eligible_on OR (emp.employment_status IN ('exited','archived') AND COALESCE(emp.last_working_date, emp.exited_at) < e.eligible_on))
+           RETURNING e.id, e.tenant_id, e.user_id, e.title)
+         INSERT INTO notifications (tenant_id, recipient_user_id, event_key, title, body, data, dedupe_key)
+         SELECT v.tenant_id, v.user_id, 'recruiter.earning_recorded', 'Not eligible: ' || v.title,
+                'The person left before completing the eligibility period, so this incentive was cancelled.', jsonb_build_object('earningId', v.id), 'earning-void:' || v.id || ':' || v.user_id
+           FROM v ON CONFLICT (tenant_id, dedupe_key) DO NOTHING`, [job.tenantId]);
       const due = `e.tenant_id=$1 AND e.status='pending' AND e.eligible_on <= $2::date AND e.eligible_on > $2::date - 14`;
       const prefs = (who: string) => `COALESCE((SELECT in_app_enabled FROM notification_preferences np WHERE np.tenant_id=e.tenant_id AND np.user_id=${who} AND np.event_key='recruiter.earning_eligible'), true)`;
       const mine = await c.query(

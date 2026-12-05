@@ -11,6 +11,7 @@ export const EVENTS: Record<string, [title: string, when: string]> = {
   'recruiter.target_set': ['Target set', 'When your monthly closure target is set or changed'],
   'recruiter.earning_recorded': ['Incentive, bonus or reward', 'When an incentive, bonus or reward is recorded for you'],
   'recruiter.earning_eligible': ['Incentive eligible', 'When an incentive reaches its eligibility date and waits for approval'],
+  'document.rejected': ['Document turned down', 'When HR turns down a document you uploaded and asks for another'],
   'asset.issued': ['Asset issued', 'When the company hands you a laptop, phone or other asset to confirm'],
   'task.assigned': ['Task given to you', 'When your manager or HR gives you a task'],
   'task.completed': ['Task completed', 'When someone finishes a task you gave them'],

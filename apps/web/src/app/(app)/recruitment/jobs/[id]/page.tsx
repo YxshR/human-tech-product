@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { JD_ACTIVITY, JOB_STATUSES, type CandidateView, type ClientView, type JobView, type RecruiterView } from '@convoy/contracts';
 import { can, load, loadOr404, loadPaged, type PageProps } from '@/lib/data';
-import { ActionForm, Card, Details, Empty, KV, Page, Pill, Table, fmtDate, fmtDateTime, humanize } from '@/components/ui';
+import { ActionForm, Card, Details, Empty, KV, Page, Pill, Table, fmtDate, fmtDateTime, humanize, inr } from '@/components/ui';
 import { CALL_LABEL, CALL_TONE } from '@/lib/call-labels';
 
 export const metadata = { title: 'Job description' };
@@ -25,7 +25,7 @@ export default async function JobPage({ params, searchParams }: PageProps<{ id: 
         <KV items={[
           ['Client', client?.name ?? 'In-house'], ['Location', j.location ?? '—'], ['Openings', `${j.filled} of ${j.openings} filled`],
           ['Experience', j.experienceMinMonths === null && j.experienceMaxMonths === null ? '—' : `${months(j.experienceMinMonths)} to ${months(j.experienceMaxMonths)}`],
-          ['Salary / budget', j.budget ?? '—'], ['Qualification', j.qualification ?? '—'], ['Status', STATUS_LABEL[j.status] ?? humanize(j.status)], ['Owner', recruiters?.find((r) => r.userId === j.ownerUserId)?.name ?? '—'], ['Opened', fmtDate(j.openedAt)], ...(j.closedAt ? [['Closed', fmtDate(j.closedAt)] as [string, string]] : []),
+          ['Salary', j.salaryMin || j.salaryMax ? `${j.salaryMin ? inr(j.salaryMin) : '—'} to ${j.salaryMax ? inr(j.salaryMax) : '—'} a ${j.salaryPeriod ?? 'year'}` : '—'], ['Budget (in words)', j.budget ?? '—'], ['Qualification', j.qualification ?? '—'], ['Status', STATUS_LABEL[j.status] ?? humanize(j.status)], ['Owner', recruiters?.find((r) => r.userId === j.ownerUserId)?.name ?? '—'], ['Opened', fmtDate(j.openedAt)], ...(j.closedAt ? [['Closed', fmtDate(j.closedAt)] as [string, string]] : []),
         ]} />
       </Card>
       <Card title="Key skills">
@@ -54,7 +54,9 @@ export default async function JobPage({ params, searchParams }: PageProps<{ id: 
               { name: 'n:openings', label: 'Openings', kind: 'number', value: j.openings, min: Math.max(1, j.filled), required: true },
               { name: 'n:experienceMinMonths', label: 'Minimum experience (months)', kind: 'number', value: j.experienceMinMonths, min: 0 },
               { name: 'n:experienceMaxMonths', label: 'Maximum experience (months)', kind: 'number', value: j.experienceMaxMonths, min: 0 },
-              { name: 'z:budget', label: 'Budget', value: j.budget ?? '' }, { name: 'z:qualification', label: 'Qualification', value: j.qualification ?? '', placeholder: 'For example: B.Tech or MCA' }, { name: 'l:skills', label: 'Key skills', value: j.skills.join(', '), hint: 'Separate with commas.' },
+              { name: 'z:salaryMin', label: 'Salary from (₹)', value: j.salaryMin ?? '' }, { name: 'z:salaryMax', label: 'Salary up to (₹)', value: j.salaryMax ?? '' },
+              { name: 's:salaryPeriod', label: 'Salary is per', kind: 'select', value: j.salaryPeriod ?? 'year', options: [['year', 'Year'], ['month', 'Month']] },
+              { name: 'z:budget', label: 'Budget (in words)', value: j.budget ?? '' }, { name: 'z:qualification', label: 'Qualification', value: j.qualification ?? '', placeholder: 'For example: B.Tech or MCA' }, { name: 'l:skills', label: 'Key skills', value: j.skills.join(', '), hint: 'Separate with commas.' },
               { name: 'z:description', label: 'Job description', kind: 'textarea', value: j.description ?? '' },
             ]} />
           </Details>

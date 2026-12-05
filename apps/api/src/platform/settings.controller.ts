@@ -44,6 +44,10 @@ export class SettingsController {
   async createPrivacy(@Req() req: Request, @Body() body: unknown) { return { data: await this.svc.createPrivacy(req.auth!, body) }; }
   @Post('privacy-requests/:id/status') @HttpCode(200) @RequirePermission('privacy.manage')
   async updatePrivacy(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.updatePrivacy(req.auth!, id, body) }; }
+  @Get('privacy-notices') @RequirePermission('profile.read_own', 'candidate.read', 'privacy.manage')
+  async notices(@Req() req: Request) { return { data: await this.svc.notices(req.auth!) }; }
+  @Put('privacy-notices') @RequirePermission('privacy.manage')
+  async setNotices(@Req() req: Request, @Body() body: unknown) { return { data: await this.svc.setNotices(req.auth!, body) }; }
   @Get('retention-policies') @RequirePermission('privacy.manage')
   async retention(@Req() req: Request) { return { data: await this.svc.listRetention(req.auth!) }; }
   @Put('retention-policies') @RequirePermission('privacy.manage')

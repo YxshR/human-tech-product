@@ -356,6 +356,78 @@ describe('employee panel: tasks given by someone else', () => {
   });
 });
 
+describe('who can give tasks to whom', () => {
+  type Rule = { roleKey: string; reach: string; upTo: string; custom: boolean; locked: boolean; level: number };
+  const rules = async (sub: string) => (await call('get', sub, T, '/tasks/rules')).body.data as Rule[];
+  it('each role starts with a sensible rule, and only a company administrator changes it', async () => {
+    const start = await rules('rp-hr');
+    expect(start.find((r) => r.roleKey === 'company_admin')).toMatchObject({ reach: 'everyone', upTo: 'anyone', locked: true, level: 4 });
+    expect(start.find((r) => r.roleKey === 'hr_admin')).toMatchObject({ reach: 'everyone', upTo: 'same_or_below', custom: false, level: 3 });
+    expect(start.find((r) => r.roleKey === 'store_manager')).toMatchObject({ reach: 'branch', upTo: 'below', level: 2 });
+    expect(start.find((r) => r.roleKey === 'department_manager')).toMatchObject({ reach: 'team', upTo: 'below', level: 2 });
+    expect(start.some((r) => r.roleKey === 'employee')).toBe(false);   // cannot give tasks at all
+    expect((await rec('get', '/tasks/rules')).status).toBe(403);
+    expect((await call('put', 'rp-hr', T, '/tasks/rules/department_manager', { reach: 'everyone', upTo: 'below' })).status).toBe(403);
+    expect((await admin('put', '/tasks/rules/company_admin', { reach: 'team', upTo: 'below' })).status).toBe(409);
+    expect((await admin('put', '/tasks/rules/employee', { reach: 'team', upTo: 'below' })).status).toBe(404);
+    expect((await admin('put', '/tasks/rules/hr_admin', { reach: 'planet', upTo: 'below' })).status).toBe(422);
+  });
+  it('HR reaches everyone up to its own level; a company administrator can widen that', async () => {
+    const root = w.users['rpa-root']!;
+    const list = (await call('get', 'rp-hr', T, '/tasks/assignees')).body.data as Array<{ userId: string; level: number }>;
+    expect(list.some((p) => p.userId === root)).toBe(false);
+    expect(list.find((p) => p.userId === w.users['rp-mgr'])).toMatchObject({ level: 2 });
+    expect((await call('post', 'rp-hr', T, '/tasks/assigned', { userId: root, title: 'Sign the policy' })).status).toBe(422);
+    expect((await admin('post', '/tasks/assigned', { userId: w.users['rp-hr'], title: 'Chase pending documents' })).status).toBe(201);   // an administrator gives to anyone
+    const set = await admin('put', '/tasks/rules/hr_admin', { reach: 'everyone', upTo: 'anyone' });
+    expect(set.status).toBe(200); expect((set.body.data as Rule[]).find((r) => r.roleKey === 'hr_admin')).toMatchObject({ upTo: 'anyone', custom: true });
+    expect((await call('post', 'rp-hr', T, '/tasks/assigned', { userId: root, title: 'Sign the policy' })).status).toBe(201);
+    await admin('put', '/tasks/rules/hr_admin', { reach: 'everyone', upTo: 'same_or_below' });
+  });
+  it('a department manager reaches only their own team until the company says otherwise, and never someone above them', async () => {
+    const emp = w.users['rp-emp']!;
+    expect((await call('get', 'rp-mgr', T, '/tasks/assignees')).body.data).toEqual([]);   // this manager has no team here
+    expect((await call('post', 'rp-mgr', T, '/tasks/assigned', { userId: emp, title: 'x' })).status).toBe(422);
+    expect((await admin('put', '/tasks/rules/department_manager', { reach: 'everyone', upTo: 'below' })).status).toBe(200);
+    const list = (await call('get', 'rp-mgr', T, '/tasks/assignees')).body.data as Array<{ userId: string }>;
+    expect(list.some((p) => p.userId === emp)).toBe(true);
+    expect(list.some((p) => p.userId === w.users['rp-hr'])).toBe(false);
+    expect((await call('post', 'rp-mgr', T, '/tasks/assigned', { userId: w.users['rp-hr'], title: 'x' })).status).toBe(422);
+    expect((await admin('put', '/tasks/rules/department_manager', { reach: 'none', upTo: 'below' })).status).toBe(200);
+    expect((await call('post', 'rp-mgr', T, '/tasks/assigned', { userId: emp, title: 'x' })).status).toBe(422);
+    await admin('put', '/tasks/rules/department_manager', { reach: 'everyone', upTo: 'below' });   // the tests below give tasks as this manager
+  });
+});
+
+describe('employee panel: correcting a call time and recording consent', () => {
+  it('only an authorised person corrects when a call happened, with a reason, never into the future', async () => {
+    const c = (await cand({ callStatus: 'interested' })).body.data;
+    const act = ((await rec('get', `/candidates/${c.id}/activities`)).body.data as Array<{ id: string; type: string; timeCorrected: boolean }>).find((x) => x.type === 'call')!;
+    expect(act.timeCorrected).toBe(false);
+    const at = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    expect((await rec('post', `/candidate-activities/${act.id}/correct-time`, { at, reason: 'Logged late' })).status).toBe(403);
+    expect((await admin('post', `/candidate-activities/${act.id}/correct-time`, { at })).status).toBe(422);
+    expect((await admin('post', `/candidate-activities/${act.id}/correct-time`, { at: new Date(Date.now() + 3_600_000).toISOString(), reason: 'x' })).status).toBe(422);
+    const done = await admin('post', `/candidate-activities/${act.id}/correct-time`, { at, reason: 'Logged two hours late' });
+    expect(done.status).toBe(200); expect(done.body.data).toMatchObject({ timeCorrected: true }); expect(Date.parse(done.body.data.createdAt)).toBe(Date.parse(at));
+    expect(Date.parse((await rec('get', `/candidates/${c.id}`)).body.data.lastCalledAt)).toBe(Date.parse(at));
+  });
+  it('the company writes its own notice; a recruiter records that the candidate agreed', async () => {
+    expect((await rec('get', '/privacy-notices')).body.data).toEqual({ candidateNotice: null, documentNotice: null });
+    expect((await rec('put', '/privacy-notices', { candidateNotice: 'x' })).status).toBe(403);
+    const set = await admin('put', '/privacy-notices', { candidateNotice: 'We keep your details to consider you for jobs.' });
+    expect(set.body.data).toEqual({ candidateNotice: 'We keep your details to consider you for jobs.', documentNotice: null });
+    expect((await admin('put', '/privacy-notices', { documentNotice: 'Kept for payroll and compliance.' })).body.data.candidateNotice).toBe('We keep your details to consider you for jobs.');
+    expect((await cand({ consentGiven: true })).body.data.consentAt).toBeTruthy();
+    const later = (await cand()).body.data;
+    expect(later.consentAt).toBeNull();
+    const first = (await rec('post', `/candidates/${later.id}/consent`)).body.data.consentAt as string;
+    expect(first).toBeTruthy();
+    expect((await rec('post', `/candidates/${later.id}/consent`)).body.data.consentAt).toBe(first);   // recorded once
+    expect((await admin('put', '/privacy-notices', { candidateNotice: null, documentNotice: null })).body.data).toEqual({ candidateNotice: null, documentNotice: null });
+  });
+});
+
 describe('admin panel: managing tasks', () => {
   it('the person starts a task and finishes it with a note; the giver edits and reassigns; HR sees everyone’s', async () => {
     const emp = w.users['rp-emp']!; const other = w.users['rp-rec2']!;
@@ -453,7 +525,7 @@ describe('admin panel: the incentive policy', () => {
     expect((await rec('put', '/incentive-rules', { auto: { enabled: true, amount: '2500.00', appliesTo: 'client', effectiveFrom: istToday() } })).status).toBe(403);
     expect((await admin('put', '/incentive-rules', { auto: { enabled: true, amount: '0', appliesTo: 'client', effectiveFrom: istToday() } })).status).toBe(422);
     const set = await admin('put', '/incentive-rules', { auto: { enabled: true, amount: '2500.00', appliesTo: 'client', effectiveFrom: istToday() } });
-    expect(set.status).toBe(200); expect(set.body.data.auto).toEqual({ enabled: true, amount: '2500.00', appliesTo: 'client', effectiveFrom: istToday(), effectiveTo: null });
+    expect(set.status).toBe(200); expect(set.body.data.auto).toEqual({ status: 'active', enabled: true, amount: '2500.00', appliesTo: 'client', effectiveFrom: istToday(), effectiveTo: null });
     const c = (await cand({ clientId: ids.client })).body.data;
     await rec('post', `/candidates/${c.id}/stage`, { stage: 'selected_offer' });
     expect((await rec('post', `/candidates/${c.id}/stage`, { stage: 'joined' })).status).toBe(200);
@@ -556,5 +628,253 @@ describe('employee panel: job qualification, asset quantity and the incentive ru
     expect((await rec('get', '/incentive-rules')).body.data).toMatchObject({ eligibilityDays: 60 });
     expect((await call('get', 'rp-urec', U, '/incentive-rules')).body.data).toEqual({ eligibilityDays: 90, auto: null });   // the other company keeps its own
     expect((await admin('put', '/incentive-rules', { eligibilityDays: 90 })).status).toBe(200);
+  });
+});
+
+describe('admin panel: tasks about an employee, with a file and a bonus', () => {
+  it('a task can point at an employee and carry a bonus that is recorded, for approval, when it is finished with a note', async () => {
+    const emp = w.users['rp-emp']!;
+    expect((await admin('post', '/tasks/assigned', { userId: emp, title: 'x', employeeId: '00000000-0000-4000-8000-000000000000' })).status).toBe(422);
+    expect((await admin('post', '/tasks/assigned', { userId: emp, title: 'x', bonusAmount: '0' })).status).toBe(422);
+    const t = await admin('post', '/tasks/assigned', { userId: emp, title: 'Collect the laptop', employeeId: ids.recEmp, bonusAmount: '500.00' });
+    expect(t.status).toBe(201); expect(t.body.data).toMatchObject({ employeeId: ids.recEmp, bonusAmount: '500.00' });
+    const id = t.body.data.id as string;
+    expect((await call('get', 'rp-emp', T, '/me/tasks')).body.data.find((i: { id: string }) => i.id === id)).toMatchObject({ bonusAmount: '500.00' });
+    expect((await call('post', 'rp-emp', T, `/me/tasks/${id}/complete`)).status).toBe(422);   // a bonus needs a note
+    expect((await call('post', 'rp-emp', T, `/me/tasks/${id}/complete`, { note: 'Collected and handed to IT' })).status).toBe(204);
+    const earned = ((await admin('get', '/recruiter-earnings')).body.data as Array<{ userId: string; source: string; kind: string; amount: string; status: string; title: string }>).filter((e) => e.source === 'task' && e.userId === emp);
+    expect(earned).toEqual([expect.objectContaining({ kind: 'bonus', amount: '500.00', status: 'eligible', title: 'Task bonus: Collect the laptop' })]);   // waits for a person to approve it
+    // Reopened before approval: the bonus goes with it.
+    expect((await call('post', 'rp-emp', T, `/me/tasks/${id}/reopen`)).status).toBe(204);
+    expect(((await admin('get', '/recruiter-earnings')).body.data as Array<{ userId: string; source: string; status: string }>).filter((e) => e.source === 'task' && e.userId === emp).every((e) => e.status === 'void')).toBe(true);
+  });
+  it('the person hands in a file with the task; nobody else can', async () => {
+    const emp = w.users['rp-emp']!;
+    const id = (await admin('post', '/tasks/assigned', { userId: emp, title: 'Send the signed form' })).body.data.id as string;
+    const file = { filename: 'form.pdf', contentType: 'application/pdf', sizeBytes: 10, sha256: 'b'.repeat(64) };
+    expect((await rec('post', `/me/tasks/${id}/attachment`, file)).status).toBe(404);   // not their task
+    expect((await call('post', 'rp-emp', T, `/me/tasks/${id}/attachment`, { ...file, contentType: 'text/html' })).status).toBe(422);
+    const up = await call('post', 'rp-emp', T, `/me/tasks/${id}/attachment`, file);
+    expect(up.status).toBe(201); expect(up.body.data.upload.path).toMatch(/^\/files\/[0-9a-f-]{36}\/content$/);
+    expect((await rec2('get', `/tasks/${id}/attachment-link`)).status).not.toBe(200);
+  });
+  it('tasks filter by team, and a team has a lead', async () => {
+    const team = await admin('post', '/org/departments', { code: 'TM-1', name: 'Team One' });
+    expect(team.status).toBe(201);
+    const tid = team.body.data.id as string;
+    expect((await admin('get', `/tasks/assigned?scope=all&departmentId=${tid}`)).body.data).toEqual([]);   // nobody in the team yet
+    expect((await admin('get', '/teams')).body.data.find((x: { id: string }) => x.id === tid)).toMatchObject({ name: 'Team One', leadEmployeeId: null, members: 0 });
+    expect((await rec('put', `/teams/${tid}/lead`, { employeeId: ids.emp })).status).toBe(403);
+    expect((await admin('put', `/teams/${tid}/lead`, { employeeId: '00000000-0000-4000-8000-000000000000' })).status).toBe(422);
+    const led = await admin('put', `/teams/${tid}/lead`, { employeeId: ids.emp });
+    expect(led.status).toBe(200); expect(led.body.data).toMatchObject({ leadEmployeeId: ids.emp }); expect(led.body.data.leadName).toContain('Esha');
+    expect((await admin('put', `/teams/${tid}/lead`, { employeeId: null })).body.data.leadEmployeeId).toBeNull();
+  });
+});
+
+describe('admin panel: bonus and reward rules, and the life of a policy', () => {
+  const close = async () => {
+    const c = (await cand({ clientId: ids.client })).body.data;
+    await rec('post', `/candidates/${c.id}/stage`, { stage: 'selected_offer' });
+    expect((await rec('post', `/candidates/${c.id}/stage`, { stage: 'joined' })).status).toBe(200);
+    return c.id as string;
+  };
+  const byRule = async () => ((await rec('get', '/recruiter-earnings')).body.data as Array<{ source: string; title: string; status: string; amount: string; kind: string }>).filter((e) => e.source === 'rule' && e.title.startsWith('One closure'));
+  it('a rule is a draft until it is made active, records once per period, and can then only be retired', async () => {
+    const rule = { name: 'One closure', period: 'month', threshold: 1, amount: '1000.00', effectiveFrom: istToday() };
+    expect((await rec('post', '/reward-rules', rule)).status).toBe(403);
+    expect((await admin('post', '/reward-rules', { ...rule, threshold: 0 })).status).toBe(422);
+    const made = await admin('post', '/reward-rules', rule);
+    expect(made.status).toBe(201); expect(made.body.data).toMatchObject({ status: 'draft', kind: 'reward', threshold: 1, amount: '1000.00' });
+    const id = made.body.data.id as string;
+    await close();
+    expect(await byRule()).toEqual([]);   // a draft records nothing
+    expect((await admin('patch', `/reward-rules/${id}`, { amount: '1500.00' })).body.data.amount).toBe('1500.00');   // a draft can be reworded
+    expect((await admin('patch', `/reward-rules/${id}`, { status: 'active' })).body.data.status).toBe('active');
+    expect((await admin('patch', `/reward-rules/${id}`, { amount: '9.00' })).status).toBe(409);   // a live rule keeps its terms
+    await close();
+    expect(await byRule()).toEqual([expect.objectContaining({ kind: 'reward', amount: '1500.00', status: 'eligible' })]);
+    await close();
+    expect(await byRule()).toHaveLength(1);   // once in a period
+    expect((await admin('patch', `/reward-rules/${id}`, { status: 'draft' })).status).toBe(409);
+    expect((await admin('patch', `/reward-rules/${id}`, { status: 'retired' })).body.data.status).toBe('retired');
+    expect((await rec('get', '/reward-rules')).status).toBe(200);
+  });
+  it('a policy saved as a draft records nothing, and its effect can be previewed first', async () => {
+    const draft = await admin('put', '/incentive-rules', { auto: { status: 'draft', amount: '100.00', appliesTo: 'both', effectiveFrom: istToday() } });
+    expect(draft.body.data.auto).toMatchObject({ status: 'draft', enabled: false });
+    const id = await close();
+    expect(((await rec('get', '/recruiter-earnings')).body.data as Array<{ candidateId: string | null; source: string }>).some((e) => e.candidateId === id && e.source === 'policy')).toBe(false);
+    expect((await rec('get', '/incentive-rules/preview')).status).toBe(403);
+    const pre = await admin('get', '/incentive-rules/preview');
+    expect(pre.status).toBe(200); expect(pre.body.data.days).toBe(90); expect(pre.body.data.closures).toBeGreaterThan(0);
+    expect(pre.body.data.total).toBe((pre.body.data.closures * 100).toFixed(2));
+    expect((await admin('put', '/incentive-rules', { auto: { status: 'retired', amount: '100.00', appliesTo: 'both', effectiveFrom: istToday() } })).body.data.auto).toMatchObject({ status: 'retired', enabled: false });
+  });
+  it('when the person leaves before the eligibility date, the waiting incentive is cancelled', async () => {
+    await admin('put', '/incentive-rules', { auto: { status: 'active', amount: '2500.00', appliesTo: 'client', effectiveFrom: istToday() } });
+    const id = await close();
+    const waiting = async () => ((await rec('get', '/recruiter-earnings')).body.data as Array<{ candidateId: string | null; source: string; status: string }>).find((e) => e.candidateId === id && e.source === 'policy');
+    expect(await waiting()).toMatchObject({ status: 'pending' });
+    const tomorrow = new Date(Date.parse(`${istToday()}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    expect((await rec('post', `/candidates/${id}/placement-ended`, { leftOn: tomorrow, reason: 'Resigned' })).status).toBe(422);
+    expect((await rec('post', `/candidates/${id}/placement-ended`, { leftOn: istToday() })).status).toBe(422);   // a reason is needed
+    const left = await rec('post', `/candidates/${id}/placement-ended`, { leftOn: istToday(), reason: 'Resigned in the first week' });
+    expect(left.status).toBe(200); expect(left.body.data).toMatchObject({ leftOn: istToday(), leftReason: 'Resigned in the first week' });
+    expect(await waiting()).toMatchObject({ status: 'void' });
+    const early = (await cand()).body.data;
+    expect((await rec('post', `/candidates/${early.id}/placement-ended`, { leftOn: istToday(), reason: 'x' })).status).toBe(409);   // never joined
+    await admin('put', '/incentive-rules', { auto: { status: 'retired', amount: '2500.00', appliesTo: 'client', effectiveFrom: istToday() } });
+  });
+});
+
+describe('admin panel: searching and filtering on your own fields, and salary on a job', () => {
+  it('a field marked for it is searched and can be filtered; one that is not matches nothing', async () => {
+    const f = await admin('post', '/custom-fields', { entityType: 'candidate', internalKey: 'adm_region', label: 'Region', valueType: 'short_text', searchable: true, filterable: true });
+    expect(f.status).toBe(201); expect(f.body.data).toMatchObject({ searchable: true, filterable: true });
+    await admin('post', '/custom-fields', { entityType: 'candidate', internalKey: 'adm_plain', label: 'Plain', valueType: 'short_text' });
+    const c = (await cand({ custom: { adm_region: 'Konkan', adm_plain: 'Hidden' } })).body.data;
+    const rows = async (qs: string) => ((await rec('get', `/candidates?${qs}`)).body.data as Array<{ id: string }>).map((r) => r.id);
+    expect(await rows('q=Konkan')).toEqual([c.id]);
+    expect(await rows('cfKey=adm_region&cfValue=konkan')).toEqual([c.id]);
+    expect(await rows('cfKey=adm_plain&cfValue=Hidden')).toEqual([]);
+    expect((await rec('get', '/candidates?cfKey=adm_region')).status).toBe(422);   // both parts are needed
+    expect((await admin('patch', `/custom-fields/${f.body.data.id}`, { filterable: false })).body.data.filterable).toBe(false);
+    expect(await rows('cfKey=adm_region&cfValue=Konkan')).toEqual([]);
+  });
+  it('a job carries a salary range with its period', async () => {
+    expect((await rec('post', '/job-requirements', { code: 'J-SAL0', title: 'Bad', salaryMin: '900000', salaryMax: '100000' })).status).toBe(422);
+    const j = await rec('post', '/job-requirements', { code: 'J-SAL', title: 'Paid role', salaryMin: '500000', salaryMax: '800000' });
+    expect(j.status).toBe(201); expect(j.body.data).toMatchObject({ salaryPeriod: 'year' });
+    expect(Number(j.body.data.salaryMin)).toBe(500000); expect(Number(j.body.data.salaryMax)).toBe(800000);
+    expect((await rec('patch', `/job-requirements/${j.body.data.id}`, { salaryMax: '400000' })).status).toBe(422);
+    expect((await rec('patch', `/job-requirements/${j.body.data.id}`, { salaryMin: null, salaryMax: null })).body.data).toMatchObject({ salaryMin: null, salaryMax: null, salaryPeriod: null });
+  });
+});
+
+describe('admin panel: asset due dates, a SIM switched off, and a document turned down', () => {
+  it('an asset past its due-back date is overdue until the date is cleared or it comes back', async () => {
+    const a = await call('post', 'rp-hr', T, `/employees/${ids.emp}/assets`, { assetType: 'laptop', issuedOn: '2025-01-01', dueBackOn: '2025-02-01', serialNumber: 'DUE-1' });
+    expect(a.status).toBe(201); expect(a.body.data).toMatchObject({ dueBackOn: '2025-02-01', overdue: true });
+    const id = a.body.data.id as string;
+    expect((await call('get', 'rp-hr', T, '/reports/asset_register?status=overdue')).body.data.rows.some((x: { serialNumber: string | null; status: string }) => x.serialNumber === 'DUE-1' && x.status === 'overdue')).toBe(true);
+    expect((await rec('patch', `/assets/${id}`, { dueBackOn: null })).status).toBe(403);
+    expect((await call('patch', 'rp-hr', T, `/assets/${id}`, { dueBackOn: '2024-12-01' })).status).toBe(422);   // before it was issued
+    expect((await call('patch', 'rp-hr', T, `/assets/${id}`, { simDeactivatedOn: '2025-03-01' })).status).toBe(422);   // a laptop has no SIM
+    expect((await call('patch', 'rp-hr', T, `/assets/${id}`, { dueBackOn: null })).body.data).toMatchObject({ dueBackOn: null, overdue: false });
+    const sim = (await call('post', 'rp-hr', T, `/employees/${ids.emp}/assets`, { assetType: 'sim_card', issuedOn: '2025-01-01', simNumber: '+919820012345' })).body.data.id as string;
+    expect((await call('patch', 'rp-hr', T, `/assets/${sim}`, { simDeactivatedOn: '2025-03-01' })).body.data).toMatchObject({ simDeactivatedOn: '2025-03-01' });
+  });
+  it('HR turns a document down with a note and the employee is told', async () => {
+    const doc = ((await call('get', 'rp-hr', T, `/employees/${ids.emp}/documents`)).body.data as Array<{ id: string; review: string }>)[0]!;
+    expect(doc.review).toBe('pending');
+    expect((await call('post', 'rp-hr', T, `/documents/${doc.id}/reject`, {})).status).toBe(422);
+    expect((await rec('post', `/documents/${doc.id}/reject`, { note: 'x' })).status).toBe(403);
+    const r = await call('post', 'rp-hr', T, `/documents/${doc.id}/reject`, { note: 'The scan is blurred' });
+    expect(r.status).toBe(200); expect(r.body.data).toMatchObject({ review: 'rejected', reviewNote: 'The scan is blurred' });
+    expect((await call('get', 'rp-emp', T, '/me/notifications')).body.data.some((n: { eventKey: string; data: { documentId?: string } }) => n.eventKey === 'document.rejected' && n.data.documentId === doc.id)).toBe(true);
+  });
+});
+
+describe('admin panel: notifications by email and at a set time', () => {
+  it('an automatic notification can also go by email; a message set for later can be cancelled until then', async () => {
+    const t = await admin('put', '/notification-templates/events/task.assigned', { title: '{title}', email: true });
+    expect(t.status).toBe(200); expect(t.body.data).toMatchObject({ email: true });
+    await admin('put', '/notification-templates/events/task.assigned', { title: '{title}', email: false, active: false });
+    const audience = { type: 'role', id: 'recruiter' };
+    const soon = new Date(Date.now() + 10_000).toISOString(); const later = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    expect((await admin('post', '/notifications/send', { title: 'Too soon', audience, sendAt: soon })).status).toBe(422);
+    expect((await admin('post', '/notifications/send', { title: 'Too far', audience, sendAt: new Date(Date.now() + 61 * 86_400_000).toISOString() })).status).toBe(422);
+    const held = await admin('post', '/notifications/send', { title: 'Friday review', audience, email: true, sendAt: later });
+    expect(held.status).toBe(201); expect(held.body.data).toMatchObject({ status: 'scheduled', email: true, recipientCount: 2 });
+    expect((await rec('get', '/me/notifications')).body.data.some((n: { title: string }) => n.title === 'Friday review')).toBe(false);   // not before its time
+    expect((await call('post', 'rp-hr', T, `/notifications/sent/${held.body.data.id}/cancel`)).status).toBe(403);
+    expect((await admin('post', `/notifications/sent/${held.body.data.id}/cancel`)).body.data).toMatchObject({ status: 'cancelled' });
+    expect((await admin('post', `/notifications/sent/${held.body.data.id}/cancel`)).status).toBe(409);
+    const now = await admin('post', '/notifications/send', { title: 'Sent now', audience });
+    expect(now.body.data).toMatchObject({ status: 'sent', email: false });
+    expect((await admin('post', `/notifications/sent/${now.body.data.id}/cancel`)).status).toBe(409);   // already delivered
+  });
+});
+
+describe('the candidates screen: counts, groups, filters and remarks', () => {
+  it('counts each group once and lists exactly the candidates it counted', async () => {
+    const before = (await rec2('get', '/candidates/summary?mine=true')).body.data;
+    const mk = async (o: object) => (await rec2('post', '/candidates', { firstName: 'Grp', lastName: `S${++seq}`, phone: `+9198300${String(10000 + seq)}`, ...o })).body.data.id as string;
+    const yes = await mk({ city: 'Nashik', roleTitle: 'Telesales', totalExperienceMonths: 30 });
+    const no = await mk({ city: 'nashik', roleTitle: 'Support', totalExperienceMonths: 6 });
+    const moving = await mk({}); const quiet = await mk({});
+    expect((await rec2('post', `/candidates/${yes}/call`, { callStatus: 'interested', note: 'Can join next month' })).status).toBe(200);
+    await rec2('post', `/candidates/${no}/call`, { callStatus: 'not_interested' });
+    await rec2('post', `/candidates/${moving}/stage`, { stage: 'screening' });
+    const after = (await rec2('get', '/candidates/summary?mine=true')).body.data;
+    expect(after).toMatchObject({ total: before.total + 4, thisMonth: before.thisMonth + 4, interested: before.interested + 1, inProcess: before.inProcess + 1, closed: before.closed + 1, selected: before.selected });
+    expect(after.cities.filter((x: string) => x.toLowerCase() === 'nashik')).toHaveLength(1);   // one place, however it was typed
+    expect(after.roles).toEqual(expect.arrayContaining(['Support', 'Telesales']));
+    const ids2 = async (qs: string) => ((await rec2('get', `/candidates?mine=true&limit=100&${qs}`)).body.data as Array<{ id: string }>).map((r) => r.id);
+    expect(await ids2('bucket=interested')).toContain(yes); expect(await ids2('bucket=interested')).not.toContain(quiet);
+    expect(await ids2('bucket=closed')).toContain(no); expect(await ids2('bucket=in_process')).toContain(moving);
+    expect((await ids2('bucket=interested')).length).toBe(after.interested);
+    expect((await ids2('city=NASHIK')).sort()).toEqual([yes, no].sort());
+    expect(await ids2('role=Telesales')).toEqual([yes]);
+    expect(await ids2('city=Nashik&expMin=12&expMax=36')).toEqual([yes]);
+    expect((await rec2('get', '/candidates?expMin=36&expMax=12')).status).toBe(422);
+    expect((await rec2('get', '/candidates?bucket=nope')).status).toBe(422);
+    const rows = (await rec2('get', '/candidates?mine=true&limit=100&withRemark=true')).body.data as Array<{ id: string; remark?: string | null }>;
+    expect(rows.find((r) => r.id === yes)!.remark).toBe('Can join next month');   // the note, without the "Call: interested." in front
+    expect(rows.find((r) => r.id === no)!.remark).toBeNull();
+    expect((await admin('get', `/candidates/summary?recruiterUserId=${w.users['rp-rec2']}`)).body.data.total).toBe(after.total);
+    expect((await call('get', 'rp-emp', T, '/candidates/summary')).status).toBe(403);
+  });
+});
+
+describe('the candidates screen: numbered pages, languages and handing candidates over', () => {
+  it('a numbered page carries the total that matches the filters', async () => {
+    const one = await rec2('get', '/candidates?mine=true&page=1&limit=2');
+    expect(one.status).toBe(200); expect(one.body.data).toHaveLength(2);
+    const total = one.body.page.total as number;
+    expect(total).toBe((await rec2('get', '/candidates/summary?mine=true')).body.data.total);
+    const two = await rec2('get', '/candidates?mine=true&page=2&limit=2');
+    expect(two.body.page.total).toBe(total);
+    expect(two.body.data.some((r: { id: string }) => one.body.data.some((x: { id: string }) => x.id === r.id))).toBe(false);   // no row twice
+    expect((await rec2('get', '/candidates?mine=true&page=9999&limit=2')).body.data).toEqual([]);
+    expect((await rec2('get', '/candidates?mine=true&bucket=closed&page=1')).body.page.total).toBe((await rec2('get', '/candidates/summary?mine=true')).body.data.closed);
+    expect((await rec2('get', '/candidates?page=0')).status).toBe(422);
+    expect((await rec2('get', '/candidates?mine=true')).body.page.total).toBeUndefined();   // the cursor way is unchanged
+  });
+  it('a candidate carries the languages they speak, and they are searched', async () => {
+    const c = await rec2('post', '/candidates', { firstName: 'Lang', phone: '+919830099001', languages: ['Konkani', 'Konkani', 'English'] });
+    expect(c.status).toBe(201); expect(c.body.data.languages).toEqual(['Konkani', 'English']);
+    expect(((await rec2('get', '/candidates?mine=true&q=konkani')).body.data as Array<{ id: string }>).map((r) => r.id)).toEqual([c.body.data.id]);
+    const up = await rec2('patch', `/candidates/${c.body.data.id}`, { languages: ['Tulu'], version: c.body.data.version });
+    expect(up.status).toBe(200); expect(up.body.data.languages).toEqual(['Tulu']);
+    expect((await rec('get', '/candidate-fields')).body.data.some((f: { key: string; inTable: boolean }) => f.key === 'languages' && f.inTable)).toBe(true);
+  });
+  it('several candidates go to another recruiter in one step', async () => {
+    const a1 = (await cand()).body.data.id as string; const a2 = (await cand()).body.data.id as string;
+    const to = w.users['rp-rec2']!;
+    expect((await call('post', 'rp-emp', T, '/candidates/bulk-assign', { ids: [a1], recruiterUserId: to })).status).toBe(403);
+    expect((await rec('post', '/candidates/bulk-assign', { ids: [], recruiterUserId: to })).status).toBe(422);
+    expect((await rec('post', '/candidates/bulk-assign', { ids: [a1], recruiterUserId: w.users['rp-urec'] })).status).toBe(422);   // someone in another company
+    const moved = await rec('post', '/candidates/bulk-assign', { ids: [a1, a2, a1], recruiterUserId: to });
+    expect(moved.status).toBe(200); expect(moved.body.data).toEqual({ changed: 2, skipped: 0 });
+    expect((await rec('get', `/candidates/${a1}`)).body.data.recruiterUserId).toBe(to);
+    expect((await rec('post', '/candidates/bulk-assign', { ids: [a1, a2], recruiterUserId: to })).body.data).toEqual({ changed: 0, skipped: 2 });
+  });
+});
+
+describe('who sees candidates and their salary', () => {
+  it('an administrator and HR see the salary columns; HR only reads; other staff see nothing', async () => {
+    const c = (await rec('post', '/candidates', { firstName: 'Pay', phone: '+919830099777', currentCtc: '400000', expectedCtc: '500000' })).body.data;
+    for (const who of ['rpa-root', 'rp-hr']) {
+      const got = await call('get', who, T, `/candidates/${c.id}`);
+      expect(got.status).toBe(200); expect(Number(got.body.data.currentCtc)).toBe(400000); expect(Number(got.body.data.expectedCtc)).toBe(500000);
+    }
+    expect((await call('get', 'rp-hr', T, '/candidates?limit=5')).status).toBe(200);
+    expect((await call('get', 'rp-hr', T, '/candidates/summary')).status).toBe(200);
+    expect((await call('post', 'rp-hr', T, '/candidates', { firstName: 'No', phone: '+919830099778' })).status).toBe(403);
+    expect((await call('patch', 'rp-hr', T, `/candidates/${c.id}`, { city: 'Pune', version: c.version })).status).toBe(403);
+    expect((await call('get', 'rp-emp', T, `/candidates/${c.id}`)).status).toBe(403);
+    expect((await call('get', 'rp-mgr', T, '/candidates')).status).toBe(403);
   });
 });

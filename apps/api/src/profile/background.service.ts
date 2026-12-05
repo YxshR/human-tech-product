@@ -1,13 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import {
-  AssetView, EducationView, PreviousEmploymentView, ProfessionalView, addEducation, addPreviousEmployment, issueAsset, returnAsset,
+  AssetView, EducationView, PreviousEmploymentView, ProfessionalView, addEducation, addPreviousEmployment, issueAsset, returnAsset, updateAsset,
 } from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
 import { ApiError, notFound } from '../common/errors';
-import { employeeFor } from '../common/employee-access';
+import { employeeFor, tenantToday } from '../common/employee-access';
 import { notify } from '../common/notify';
 
 const ctxOf = (a: RequestAuth, reason?: string) => ({ tenantId: a.tenantId, userId: a.userId, reason });
@@ -15,12 +15,15 @@ type Row = Record<string, unknown>;
 const s = (v: unknown): string | null => (v as string | null) ?? null;
 
 const ASSET = `SELECT id, employee_id, asset_type, description, serial_number, to_char(issued_on,'YYYY-MM-DD') AS issued_on, condition_on_issue,
-  to_char(returned_on,'YYYY-MM-DD') AS returned_on, condition_on_return, acknowledged_at, quantity, imei2, accessories, asset_tag, imei, sim_number, sim_carrier, iccid FROM employee_assets`;
+  to_char(returned_on,'YYYY-MM-DD') AS returned_on, condition_on_return, acknowledged_at, quantity, imei2, accessories, asset_tag, imei, sim_number, sim_carrier, iccid,
+  to_char(due_back_on,'YYYY-MM-DD') AS due_back_on, to_char(sim_deactivated_on,'YYYY-MM-DD') AS sim_deactivated_on,
+  (returned_on IS NULL AND due_back_on < (now() AT TIME ZONE (SELECT timezone FROM tenants WHERE id=employee_assets.tenant_id))::date) AS overdue FROM employee_assets`;
 const assetView = (r: Row): AssetView => ({
   id: r.id as string, employeeId: r.employee_id as string, assetType: r.asset_type as string, description: s(r.description), serialNumber: s(r.serial_number),
   issuedOn: r.issued_on as string, conditionOnIssue: s(r.condition_on_issue), returnedOn: s(r.returned_on), conditionOnReturn: s(r.condition_on_return),
   acknowledgedAt: r.acknowledged_at ? (r.acknowledged_at as Date).toISOString() : null,
   quantity: (r.quantity as number) ?? 1, imei2: s(r.imei2), accessories: s(r.accessories), assetTag: s(r.asset_tag), imei: s(r.imei), simNumber: s(r.sim_number), simCarrier: s(r.sim_carrier), iccid: s(r.iccid),
+  dueBackOn: s(r.due_back_on), simDeactivatedOn: s(r.sim_deactivated_on), overdue: !!r.overdue,
 });
 const EDU = `SELECT id, employee_id, level, qualification, institution, board_university, year_of_passing, score FROM employee_education`;
 const eduView = (r: Row): EducationView => ({
@@ -77,10 +80,10 @@ export class BackgroundService {
       const e = await employeeFor(c, a, employeeId, 'asset.manage');
       if (['archived', 'exited'].includes(e.employment_status)) throw new ApiError('invalid_state', 409, `A ${e.employment_status} employee cannot be issued an asset`);
       const r = (await c.query(
-        `INSERT INTO employee_assets (tenant_id, employee_id, asset_type, description, serial_number, issued_on, condition_on_issue, issued_by, asset_tag, imei, sim_number, sim_carrier, iccid, quantity, imei2, accessories)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+        `INSERT INTO employee_assets (tenant_id, employee_id, asset_type, description, serial_number, issued_on, condition_on_issue, issued_by, asset_tag, imei, sim_number, sim_carrier, iccid, quantity, imei2, accessories, due_back_on)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
         [a.tenantId, employeeId, b.assetType, b.description ?? null, b.serialNumber ?? null, b.issuedOn, b.conditionOnIssue ?? null, a.userId,
-          b.assetTag ?? null, b.imei ?? null, b.simNumber ?? null, b.simCarrier ?? null, b.iccid ?? null, b.quantity, b.imei2 ?? null, b.accessories ?? null])).rows[0]!;
+          b.assetTag ?? null, b.imei ?? null, b.simNumber ?? null, b.simCarrier ?? null, b.iccid ?? null, b.quantity, b.imei2 ?? null, b.accessories ?? null, b.dueBackOn ?? null])).rows[0]!;
       await this.audit.record(c, a, 'asset.issue', 'employee_assets', r.id, null, { employeeId, assetType: b.assetType });
       if (e.user_id && e.user_id !== a.userId) {
         await notify(c, { tenantId: a.tenantId, userIds: [e.user_id], eventKey: 'asset.issued', title: `Please confirm you received: ${b.assetType.replace(/_/g, ' ')}`,
@@ -93,6 +96,26 @@ export class BackgroundService {
     const r = (await c.query(`${ASSET} WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, [a.tenantId, id])).rows[0];
     if (!r) throw notFound('asset');
     return r;
+  }
+  /** When an item is due back, and the day a SIM was switched off. Neither can be before the item was issued. */
+  async updateAsset(a: RequestAuth, id: string, body: unknown): Promise<AssetView> {
+    const b = updateAsset.parse(body);
+    return this.db.run(ctxOf(a, 'asset updated'), async (c) => {
+      const cur = await this.lockAsset(c, a, id);
+      await employeeFor(c, a, cur.employee_id as string, 'asset.manage');
+      const issued = cur.issued_on as string;
+      if (b.dueBackOn && b.dueBackOn < issued) throw new ApiError('validation_failed', 422, 'An item cannot be due back before it was issued', [{ path: 'dueBackOn', message: 'before the issue date' }]);
+      if (b.simDeactivatedOn !== undefined) {
+        if (cur.asset_type !== 'sim_card' && !cur.sim_number && !cur.iccid) throw new ApiError('validation_failed', 422, 'This item has no SIM to switch off', [{ path: 'simDeactivatedOn', message: 'no SIM on this item' }]);
+        if (b.simDeactivatedOn && b.simDeactivatedOn < issued) throw new ApiError('validation_failed', 422, 'A SIM cannot be switched off before it was issued', [{ path: 'simDeactivatedOn', message: 'before the issue date' }]);
+        if (b.simDeactivatedOn && b.simDeactivatedOn > (await tenantToday(c, a.tenantId))) throw new ApiError('validation_failed', 422, 'The date cannot be in the future', [{ path: 'simDeactivatedOn', message: 'in the future' }]);
+      }
+      await c.query(
+        `UPDATE employee_assets SET due_back_on=CASE WHEN $3::boolean THEN $4::date ELSE due_back_on END, sim_deactivated_on=CASE WHEN $5::boolean THEN $6::date ELSE sim_deactivated_on END WHERE tenant_id=$1 AND id=$2`,
+        [a.tenantId, id, 'dueBackOn' in b, b.dueBackOn ?? null, 'simDeactivatedOn' in b, b.simDeactivatedOn ?? null]);
+      await this.audit.record(c, a, 'asset.update', 'employee_assets', id, { dueBackOn: cur.due_back_on ?? null, simDeactivatedOn: cur.sim_deactivated_on ?? null }, b);
+      return assetView((await c.query(`${ASSET} WHERE tenant_id=$1 AND id=$2`, [a.tenantId, id])).rows[0]!);
+    });
   }
   async returnAsset(a: RequestAuth, id: string, body: unknown): Promise<AssetView> {
     const b = returnAsset.parse(body);

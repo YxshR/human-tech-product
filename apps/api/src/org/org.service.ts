@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  BranchView, HolidayView, OrgItemView, OrgResource, createBranch, createHoliday, createOrgItem, holidayQuery, updateBranch, updateOrgItem,
+  BranchView, HolidayView, OrgItemView, OrgResource, TeamView, setTeamLead, createBranch, createHoliday, createOrgItem, holidayQuery, updateBranch, updateOrgItem,
 } from '@convoy/contracts';
 import { z } from 'zod';
 import { Database } from '../db';
@@ -55,6 +55,30 @@ export class OrgService {
       await this.audit.record(c, a, `${t.noun.replace(' ', '_')}.update`, t.table, id, { name: cur.name, status: cur.status }, { name: row.name, status: row.status });
       return row;
     });
+  }
+
+  // ---- teams: a department, its lead and how many people are in it -----------------------------
+  async teams(a: RequestAuth): Promise<TeamView[]> {
+    return this.db.run(ctxOf(a), async (c) => (await c.query<{ id: string; code: string; name: string; status: string; lead_employee_id: string | null; lead_name: string | null; members: number }>(
+      `SELECT d.id, d.code, d.name, d.status, d.lead_employee_id, trim(l.first_name || ' ' || COALESCE(l.last_name,'')) AS lead_name,
+              (SELECT count(*)::int FROM employees e WHERE e.tenant_id=d.tenant_id AND e.department_id=d.id AND e.employment_status NOT IN ('exited','archived')) AS members
+         FROM departments d LEFT JOIN employees l ON l.tenant_id=d.tenant_id AND l.id=d.lead_employee_id WHERE d.tenant_id=$1 AND d.status <> 'archived' ORDER BY d.code`, [a.tenantId])).rows
+      .map((r) => ({ id: r.id, code: r.code, name: r.name, status: r.status, leadEmployeeId: r.lead_employee_id, leadName: r.lead_name, members: r.members })));
+  }
+  /** The lead can give tasks to the team even when they sit in another department. Null removes the lead. */
+  async setTeamLead(a: RequestAuth, id: string, body: unknown): Promise<TeamView> {
+    const b = setTeamLead.parse(body);
+    await this.db.run(ctxOf(a, 'team lead changed'), async (c) => {
+      const cur = (await c.query<{ lead_employee_id: string | null }>('SELECT lead_employee_id FROM departments WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [a.tenantId, id])).rows[0];
+      if (!cur) throw notFound('team');
+      if (b.employeeId) {
+        const e = (await c.query<{ employment_status: string }>('SELECT employment_status FROM employees WHERE tenant_id=$1 AND id=$2', [a.tenantId, b.employeeId])).rows[0];
+        if (!e || ['exited', 'archived'].includes(e.employment_status)) throw new ApiError('validation_failed', 422, 'Choose someone who works here now', [{ path: 'employeeId', message: 'not a current employee' }]);
+      }
+      await c.query('UPDATE departments SET lead_employee_id=$3 WHERE tenant_id=$1 AND id=$2', [a.tenantId, id, b.employeeId]);
+      await this.audit.record(c, a, 'department.lead_set', 'departments', id, { leadEmployeeId: cur.lead_employee_id }, { leadEmployeeId: b.employeeId });
+    });
+    return (await this.teams(a)).find((t) => t.id === id)!;
   }
 
   // ---- branches -----------------------------------------------------------------------------

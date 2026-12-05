@@ -73,6 +73,8 @@ export const PERMISSIONS = defs({
   'task.manage_own': { description: 'Keep a personal task list' },
   'task.assign': { description: 'Give tasks to other people and see whether they are done' },
   'task.manage_all': { description: 'See, change and cancel every task given in the company' },
+  'task.manage_rules': { description: 'Decide which roles can give tasks, and to whom' },
+  'candidate.correct_call': { description: 'Correct the time of a logged call, with a reason' },
   'profile.update_own_background': { description: 'Add your own education and previous employment' },
   'document.upload_own': { description: 'Upload documents to your own profile' },
 

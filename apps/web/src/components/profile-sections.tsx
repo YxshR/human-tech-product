@@ -45,10 +45,10 @@ export async function AssetsCard({ employeeId, back, self }: { employeeId: strin
       {self && pending.length > 0 && <Callout tone="warn" title={`Please confirm ${pending.length === 1 ? 'this asset' : `these ${pending.length} assets`}`}><p>Check the details, then press “I have received it”. That is your undertaking to look after company property and return it when asked.</p></Callout>}
       <Card wide title="Company assets" desc={self ? 'Laptops, phones, SIM cards and other company property in your hands.' : 'Company property issued to this person, and whether they have confirmed receiving it.'}>
         <Table rows={rows} cols={[
-          { h: 'Asset', c: (a) => <div className="stack"><strong>{humanize(a.assetType)}{a.quantity > 1 ? ` × ${a.quantity}` : ''}</strong><span className="muted">{[a.description, a.serialNumber && `S/N ${a.serialNumber}`, a.assetTag && `Tag ${a.assetTag}`].filter(Boolean).join(' · ') || '—'}</span>{(a.imei || a.imei2 || a.simNumber || a.simCarrier || a.iccid) && <span className="muted">{[a.imei && `IMEI ${a.imei}`, a.imei2 && `IMEI 2 ${a.imei2}`, a.simNumber && `SIM ${a.simNumber}`, a.simCarrier, a.iccid && `ICCID ${a.iccid}`].filter(Boolean).join(' · ')}</span>}{a.accessories && <span className="muted">With: {a.accessories}</span>}</div> },
+          { h: 'Asset', c: (a) => <div className="stack"><strong>{humanize(a.assetType)}{a.quantity > 1 ? ` × ${a.quantity}` : ''}</strong><span className="muted">{[a.description, a.serialNumber && `S/N ${a.serialNumber}`, a.assetTag && `Tag ${a.assetTag}`].filter(Boolean).join(' · ') || '—'}</span>{(a.imei || a.imei2 || a.simNumber || a.simCarrier || a.iccid) && <span className="muted">{[a.imei && `IMEI ${a.imei}`, a.imei2 && `IMEI 2 ${a.imei2}`, a.simNumber && `SIM ${a.simNumber}`, a.simCarrier, a.iccid && `ICCID ${a.iccid}`].filter(Boolean).join(' · ')}</span>}{a.accessories && <span className="muted">With: {a.accessories}</span>}{a.simDeactivatedOn && <span className="muted">SIM switched off on {fmtDate(a.simDeactivatedOn)}</span>}</div> },
           { h: 'Issued', c: (a) => <div className="stack"><span>{fmtDate(a.issuedOn)}</span>{a.conditionOnIssue && <span className="muted">{a.conditionOnIssue}</span>}</div> },
           { h: 'Undertaking', c: (a) => (a.acknowledgedAt ? <Pill tone="ok">{`Confirmed ${fmtDate(a.acknowledgedAt)}`}</Pill> : a.returnedOn ? '—' : <Pill tone="warn">Not confirmed yet</Pill>) },
-          { h: 'Returned', c: (a) => (a.returnedOn ? <div className="stack"><span>{fmtDate(a.returnedOn)}</span>{a.conditionOnReturn && <span className="muted">{a.conditionOnReturn}</span>}</div> : <Pill tone="info">With {self ? 'you' : 'them'}</Pill>) },
+          { h: 'Returned', c: (a) => (a.returnedOn ? <div className="stack"><span>{fmtDate(a.returnedOn)}</span>{a.conditionOnReturn && <span className="muted">{a.conditionOnReturn}</span>}</div> : <div className="stack">{a.overdue ? <Pill tone="bad">Overdue</Pill> : <Pill tone="info">With {self ? 'you' : 'them'}</Pill>}{a.dueBackOn && <span className="muted">Due back {fmtDate(a.dueBackOn)}</span>}</div>) },
           { h: '', c: (a) => (
             <>
               {self && !a.returnedOn && !a.acknowledgedAt && <ActionButton path={`/assets/${a.id}/acknowledge`} back={back} ok="Thank you: receipt confirmed" button="I have received it" tone="primary" confirm={`Confirm you have received this ${humanize(a.assetType).toLowerCase()} in the condition described, and will look after it and return it when asked?`} />}
@@ -56,6 +56,14 @@ export async function AssetsCard({ employeeId, back, self }: { employeeId: strin
                 <Details summary="Mark returned">
                   <ActionForm path={`/assets/${a.id}/return`} back={back} ok="Asset marked as returned" button="Save" fields={[
                     { name: 'd:returnedOn', label: 'Returned on', kind: 'date', required: true, value: today() }, { name: 's:conditionOnReturn', label: 'Condition', placeholder: 'For example: good, screen scratched' },
+                  ]} />
+                </Details>
+              )}
+              {manage && !a.returnedOn && (
+                <Details summary="Due date and SIM">
+                  <ActionForm method="PATCH" path={`/assets/${a.id}`} back={back} ok="Asset updated" button="Save" fields={[
+                    { name: 'z:dueBackOn', label: 'Due back on', kind: 'date', value: a.dueBackOn ?? '', hint: 'Optional. After this day the asset shows as overdue here and in the asset register.' },
+                    ...(a.simNumber || a.iccid || a.assetType === 'sim_card' ? [{ name: 'z:simDeactivatedOn', label: 'SIM switched off on', kind: 'date' as const, value: a.simDeactivatedOn ?? '', max: today(), hint: 'The day the carrier deactivated the SIM. Leave empty while it is live.' }] : []),
                   ]} />
                 </Details>
               )}
@@ -70,7 +78,7 @@ export async function AssetsCard({ employeeId, back, self }: { employeeId: strin
             { name: 's:description', label: 'Brand and model', placeholder: 'For example: Dell Latitude 5440, 16 GB' }, { name: 's:serialNumber', label: 'Serial number' }, { name: 's:assetTag', label: 'Asset tag', hint: 'The company’s own label on the item.' },
             { name: 'n:quantity', label: 'How many', kind: 'number', min: 1, value: 1, hint: 'More than 1 for chargers, cables or cards.' },
             { name: 's:imei', label: 'IMEI', hint: 'Phones only: 15 digits.' }, { name: 's:imei2', label: 'IMEI 2', hint: 'Dual-SIM phones only: the second 15 digits.' }, { name: 's:simNumber', label: 'SIM mobile number', kind: 'tel' }, { name: 's:simCarrier', label: 'SIM carrier', placeholder: 'Airtel, Jio, Vi…' }, { name: 's:iccid', label: 'SIM ICCID', hint: 'The 19 or 20 digits printed on the SIM card.' }, { name: 's:accessories', label: 'Accessories handed over', placeholder: 'Charger, bag, mouse…' },
-            { name: 'd:issuedOn', label: 'Issued on', kind: 'date', required: true, value: today() }, { name: 's:conditionOnIssue', label: 'Condition', placeholder: 'For example: new, with charger' },
+            { name: 'd:issuedOn', label: 'Issued on', kind: 'date', required: true, value: today() }, { name: 'd:dueBackOn', label: 'Due back on', kind: 'date', min: today(), hint: 'Optional. For something lent for a fixed time.' }, { name: 's:conditionOnIssue', label: 'Condition', placeholder: 'For example: new, with charger' },
           ]} />
         </Card>
       )}
@@ -149,6 +157,12 @@ export async function EmploymentCard({ employeeId, back, editable, docs, canUplo
 }
 
 /** Documents list for someone looking at their own profile: download, and upload the papers an employee brings. */
+/** The company's own notice about the papers an employee uploads. Nothing is shown until the company writes one. */
+async function DocumentNotice() {
+  const n = await load<{ documentNotice: string | null }>('/privacy-notices');
+  return n?.documentNotice ? <Callout tone="plain">{n.documentNotice}</Callout> : null;
+}
+
 export function OwnDocumentsCard({ employeeId, back, docs, canUpload }: { employeeId: string; back: string; docs: DocumentView[] | null; canUpload: boolean }) {
   if (docs === null) return <NoAccess what="documents" />;
   return (
@@ -157,13 +171,14 @@ export function OwnDocumentsCard({ employeeId, back, docs, canUpload }: { employ
         <Table rows={docs} cols={[
           { h: 'Document', c: (d) => <div className="stack"><strong>{d.title ?? DOC_LABEL[d.documentType] ?? humanize(d.documentType)}</strong><span className="muted">{d.filename}</span></div> },
           { h: 'Type', c: (d) => DOC_LABEL[d.documentType] ?? humanize(d.documentType) },
-          { h: 'Checked by HR', c: (d) => (d.verifiedAt ? <Pill tone="ok">Verified</Pill> : <Pill>Not yet</Pill>) },
+          { h: 'Checked by HR', c: (d) => (d.review === 'verified' ? <Pill tone="ok">Verified</Pill> : d.review === 'rejected' ? <div className="stack"><Pill tone="bad">Turned down</Pill>{d.reviewNote && <span className="muted">{d.reviewNote}</span>}<span className="muted">Please upload another.</span></div> : <Pill>Not yet</Pill>) },
           { h: 'Added', c: (d) => fmtDateTime(d.createdAt) },
           { h: '', c: (d) => d.status === 'clean' && <a className="btn sm" href={`/dl/doc/${d.id}`}>Download</a> },
         ]} empty={<Empty icon="upload" title="No documents yet">{canUpload ? 'Upload your ID proof, PAN, photo and cheque below.' : 'Documents HR adds for you appear here.'}</Empty>} />
       </Card>
       {canUpload && (
         <Card title="Upload a document" desc="HR checks each document. You cannot delete a document once it is uploaded: ask HR if something is wrong.">
+          <DocumentNotice />
           <DocumentUpload employeeId={employeeId} back={back} types={OWN_DOCUMENT_TYPES} />
         </Card>
       )}

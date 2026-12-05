@@ -88,6 +88,27 @@ function unreachable(e: unknown): string {
 }
 
 /** Employee document upload: describe the file to the API (size and fingerprint are computed here), then send its bytes. */
+/** A file handed in with a task that was given to you: the same declare-then-send steps as a document. */
+export async function uploadTaskFile(fd: FormData): Promise<void> {
+  const { createHash } = await import('node:crypto');
+  const back = safePath(fd.get('_back'), '/tasks');
+  const taskId = String(fd.get('taskId') ?? '');
+  const file = fd.get('file');
+  if (!/^[0-9a-f-]{36}$/i.test(taskId) || !(file instanceof File) || file.size === 0) redirect(withParam(back, 'error', 'Choose a file first.'));
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const contentType = file.type;
+  let dest = withParam(back, 'ok', 'File attached to the task');
+  try {
+    const meta = { filename: file.name.replace(/[\\/\0]/g, '_').slice(0, 150) || 'file', contentType, sizeBytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+    const created = await api<{ data: { upload: { path: string } } }>(`/me/tasks/${taskId}/attachment`, { method: 'POST', body: meta });
+    await api(created.data.upload.path, { method: 'PUT', rawBody: bytes, contentType });
+  } catch (e) {
+    if (e instanceof ApiFailure && e.code === 'mfa_required') dest = verifyFirst(back);
+    else if (e instanceof ApiFailure) dest = withParam(back, 'error', explain(e)); else dest = withParam(back, 'error', unreachable(e));
+  }
+  redirect(dest);
+}
+
 export async function uploadDocument(fd: FormData): Promise<void> {
   const { createHash } = await import('node:crypto');
   const back = safePath(fd.get('_back'), '/');

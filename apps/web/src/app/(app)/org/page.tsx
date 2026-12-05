@@ -1,13 +1,13 @@
-import type { BranchView, HolidayView, OrgItemView } from '@convoy/contracts';
-import { can, load, type PageProps } from '@/lib/data';
-import { ActionButton, ActionForm, Card, Empty, Page, Pill, Table, Tabs, fmtDate, dash, NoAccess } from '@/components/ui';
+import type { BranchView, HolidayView, OrgItemView, TeamView } from '@convoy/contracts';
+import { can, employeeOptions, load, type PageProps } from '@/lib/data';
+import { ActionButton, ActionForm, Card, Details, Empty, Page, Pill, Table, Tabs, fmtDate, dash, NoAccess } from '@/components/ui';
 
 export const metadata = { title: 'Organisation' };
 const TABS: Array<[string, string]> = [['branches', 'Branches'], ['departments', 'Teams (departments)'], ['designations', 'Designations'], ['cost-centres', 'Cost centres'], ['holidays', 'Holidays']];
 
 const HELP: Record<string, string> = {
   branches: 'Branches are your offices or locations. Every employee belongs to one, and access can be limited by branch.',
-  departments: 'A team is a department: a group of people by function, such as Sales, Finance or Recruitment. An employee’s team is shown on their profile, is used in filters and reports, and is who a message goes to when you send one to a team under Settings, Notifications.',
+  departments: 'A team is a department: a group of people by function, such as Sales, Finance or Recruitment. Each team can have a lead, who can give tasks to its members. An employee’s team is shown on their profile, is used in filters and reports, and is who a message goes to when you send one to a team under Settings, Notifications.',
   designations: 'Designations are job titles, such as Accountant or Team lead.',
   'cost-centres': 'Cost centres let finance see which part of the business pays for a person.',
   holidays: 'Company holidays. They are not counted as leave days and show in attendance as a holiday.',
@@ -60,9 +60,26 @@ async function Branches({ back }: { back: string }) {
 async function Items({ resource, back, manage }: { resource: string; back: string; manage: boolean }) {
   const rows = await load<OrgItemView[]>(`/org/${resource}`, { includeArchived: 'true' });
   if (rows === null) return <NoAccess what="this list" />;
-  const label = resource === 'cost-centres' ? 'cost centre' : resource.slice(0, -1);
+  const label = resource === 'cost-centres' ? 'cost centre' : resource === 'departments' ? 'team' : resource.slice(0, -1);
+  const teams = resource === 'departments' ? await load<TeamView[]>('/teams') : null;
+  const staff = teams && manage ? await employeeOptions() : [];
   return (
     <>
+      {teams && (
+        <Card wide title="Team leads and members" desc="The lead of a team sees it as their own team: under the usual rules they can give tasks to its members. A team does not need a lead.">
+          <Table rows={teams} cols={[
+            { h: 'Team', c: (t) => <strong>{t.name}</strong> }, { h: 'People', right: true, c: (t) => t.members },
+            { h: 'Lead', c: (t) => t.leadName ?? <span className="muted">No lead</span> },
+            { h: '', c: (t) => manage && t.status === 'active' && (
+              <Details summary={t.leadEmployeeId ? 'Change the lead' : 'Choose a lead'}>
+                <ActionForm method="PUT" path={`/teams/${t.id}/lead`} back={back} ok={`Lead of ${t.name} saved`} button="Save" fields={[
+                  { name: 'z:employeeId', label: 'Team lead', kind: 'select', value: t.leadEmployeeId ?? '', options: staff, hint: 'Leave empty for no lead.' },
+                ]} />
+              </Details>
+            ) },
+          ]} empty={<Empty icon="users" title="No teams yet">Add your first team below.</Empty>} />
+        </Card>
+      )}
       <Card wide>
         <Table rows={rows} cols={[
           { h: 'Code', c: (r) => r.code }, { h: 'Name', c: (r) => r.name }, { h: 'Status', c: (r) => <Pill>{r.status}</Pill> },

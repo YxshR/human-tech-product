@@ -5,10 +5,13 @@ import {
   INTERVIEW_MODES,
   type CandidateFieldView, type CandidateSuggestions, type CandidateView, type ClientView, type CustomFieldView, type EarningStatus, type EarningView, type IncentiveRules, type InterviewView, type JobView,
   type PerformanceView, type PlacementView, type RecruiterReport, type RecruiterView, type ViewView,
+  RULE_STATUSES, type IncentivePreview, type RewardRuleView, type RuleStatus,
+  CANDIDATE_BUCKETS, type CandidateBucket, type CandidateSummary,
 } from '@convoy/contracts';
 import { can, load, loadPaged, options, today, type PageProps, type Sp } from '@/lib/data';
-import { ActionButton, ActionForm, Callout, Card, Details, Empty, NoAccess, Page, Pager, Pill, Table, Tabs, Tiles, fmtDate, fmtDateTime, fmtMonth, humanize, inr } from '@/components/ui';
+import { ActionButton, ActionForm, Callout, Card, Details, Empty, NoAccess, Page, Pill, Table, Tabs, Tiles, fmtDate, fmtDateTime, fmtMonth, humanize, inr } from '@/components/ui';
 import { CallStatusSelect } from '@/components/call-status';
+import { AutoSelect, BulkBar, ColumnsButton, RowCheck, RowMenu, SelectAll } from '@/components/candidates-table';
 import { CALL_LABEL, CALL_TONE } from '@/lib/call-labels';
 import { Icon } from '@/components/icons';
 import { interviewFields } from './interview-fields';
@@ -92,7 +95,9 @@ async function Jds({ sp, manage }: { sp: Sp; manage: boolean }) {
             { name: 'z:clientId', label: 'Client', kind: 'select', options: options(clients.filter((c) => c.status === 'active'), (c) => c.id, (c) => c.name), hint: 'Leave empty for a job in your own company.' },
             { name: 's:location', label: 'Location' }, { name: 'n:openings', label: 'Openings', kind: 'number', value: 1, min: 1, required: true },
             { name: 'n:experienceMinMonths', label: 'Minimum experience (months)', kind: 'number', min: 0 }, { name: 'n:experienceMaxMonths', label: 'Maximum experience (months)', kind: 'number', min: 0 },
-            { name: 's:budget', label: 'Budget', placeholder: 'For example: 8–12 LPA' }, { name: 's:qualification', label: 'Qualification', placeholder: 'For example: B.Tech or MCA' }, { name: 'l:skills', label: 'Key skills', placeholder: 'Java, Spring, SQL', hint: 'Separate with commas.' },
+            { name: 's:salaryMin', label: 'Salary from (₹)', placeholder: '800000' }, { name: 's:salaryMax', label: 'Salary up to (₹)', placeholder: '1200000' },
+            { name: 's:salaryPeriod', label: 'Salary is per', kind: 'select', options: [['year', 'Year'], ['month', 'Month']], hint: 'Fill these to sort and compare jobs by salary. Only needed when a salary is given.' },
+            { name: 's:budget', label: 'Budget (in words)', placeholder: 'For example: 8–12 LPA' }, { name: 's:qualification', label: 'Qualification', placeholder: 'For example: B.Tech or MCA' }, { name: 'l:skills', label: 'Key skills', placeholder: 'Java, Spring, SQL', hint: 'Separate with commas.' },
             { name: 's:description', label: 'Job description', kind: 'textarea', hint: 'Responsibilities, requirements and anything a candidate should know.' },
           ]} />
         </Card>
@@ -102,16 +107,26 @@ async function Jds({ sp, manage }: { sp: Sp; manage: boolean }) {
 }
 
 // ---- daily calling (the candidate database) -----------------------------------------------------------------------------
-const DEFAULT_COLUMNS = ['phone', 'role', 'experience', 'noticePeriod', 'callStatus', 'lastCalledAt', 'stage'];
+const DEFAULT_COLUMNS = ['addedAt', 'phone', 'city', 'languages', 'role', 'experience', 'currentCtc', 'expectedCtc', 'noticePeriod', 'callStatus', 'recruiter', 'remarks'];
+/** The four groups of the candidates screen (the API counts and filters by the same rule). */
+const BUCKET_LABEL: Record<CandidateBucket, string> = { interested: 'Interested', in_process: 'In process', selected: 'Selected', closed: 'Closed' };
+const BUCKET_TONE: Record<CandidateBucket, 'ok' | 'info' | 'bad'> = { interested: 'ok', in_process: 'info', selected: 'ok', closed: 'bad' };
+/** A candidate who has moved past the calls stands where their stage says; before that the call status speaks. */
+const stageBucket = (c: CandidateView): CandidateBucket | null =>
+  c.stage === 'selected_offer' || c.stage === 'joined' ? 'selected' : c.stage === 'rejected' || c.stage === 'withdrawn' ? 'closed' : c.stage === 'lead_new' || c.stage === 'contacted' ? null : 'in_process';
+/** Experience bands of the filter, in months. */
+const EXPERIENCE: Array<[string, string]> = [['0-12', 'Up to 1 year'], ['12-36', '1 to 3 years'], ['36-60', '3 to 5 years'], ['60-120', '5 to 10 years'], ['120-720', 'More than 10 years']];
+const RANGES: Array<[string, string]> = [['today', 'Today'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['month', 'This month']];
+const PAGE_SIZES = ['25', '50', '100'];
 const COLUMN_LABEL: Record<string, string> = {
-  candidateCode: 'Code', name: 'Name', email: 'Email', phone: 'Phone', stage: 'Stage', source: 'Source', role: 'Role', recruiter: 'Recruiter', callStatus: 'Call status',
+  addedAt: 'Date', remarks: 'Remarks', languages: 'Languages', candidateCode: 'Code', name: 'Name', email: 'Email', phone: 'Phone', stage: 'Stage', source: 'Source', role: 'Role', recruiter: 'Recruiter', callStatus: 'Call status',
   lastCalledAt: 'Last called', city: 'City', experience: 'Experience', noticePeriod: 'Notice period', client: 'Client', job: 'Job description', followUp: 'Next follow-up', updatedAt: 'Last updated',
 };
 
 /** Which field of the calling sheet a column shows, so a renamed or hidden field renames or hides its column too. */
 const COLUMN_FIELD: Record<string, string> = {
   phone: 'phone', email: 'email', role: 'roleTitle', city: 'city', experience: 'totalExperienceMonths', noticePeriod: 'noticePeriodDays', client: 'clientId', job: 'jobRequirementId',
-  source: 'source', callStatus: 'callStatus', followUp: 'nextFollowUpAt', skills: 'skills', qualification: 'qualification', currentCtc: 'currentCtc', expectedCtc: 'expectedCtc',
+  source: 'source', callStatus: 'callStatus', followUp: 'nextFollowUpAt', skills: 'skills', languages: 'languages', qualification: 'qualification', currentCtc: 'currentCtc', expectedCtc: 'expectedCtc',
 };
 /** The other way round: the column that shows a field of the calling sheet. A custom field's column has the field's own key. */
 const FIELD_COLUMN: Record<string, string> = Object.fromEntries(Object.entries(COLUMN_FIELD).map(([column, key]) => [key, column]));
@@ -119,12 +134,26 @@ const isDate = (v: string | undefined): v is string => !!v && /^\d{4}-\d{2}-\d{2
 const isId = (v: string | undefined): v is string => !!v && /^[0-9a-f-]{36}$/.test(v);
 
 async function Calling({ sp }: { sp: Sp }) {
-  const scope = sp.scope === 'all' ? 'all' : 'mine';
+  // "Whose": mine, everyone's, or one recruiter's (their id).
+  const recruiterId = isId(sp.scope) ? sp.scope : undefined;
+  // Someone who only looks at candidates (HR) has none of their own, so they start on everyone's.
+  const scope = recruiterId ?? (sp.scope === 'all' ? 'all' : sp.scope === 'mine' || (await can('candidate.create')) ? 'mine' : 'all');
+  const bucket = CANDIDATE_BUCKETS.find((b) => b === sp.bucket);
+  const exp = EXPERIENCE.find(([k]) => k === sp.exp)?.[0];
+  const city = sp.city?.trim().slice(0, 80) || undefined; const role = sp.role?.trim().slice(0, 120) || undefined;
+  const per = PAGE_SIZES.find((n) => n === sp.per) ?? '25';
+  const pageNo = /^[1-9]\d{0,4}$/.test(sp.page ?? '') ? Number(sp.page) : 1;
+  const range = RANGES.find(([k]) => k === sp.range)?.[0];
   const callStatus = CALL_STATUSES.find((s) => s === sp.call);
   const stage = CANDIDATE_STAGES.find((s) => s === sp.stage);
   // "due" is the older address for "due or overdue": keep old links working.
   const follow = sp.follow === 'today' || sp.follow === 'overdue' || sp.follow === 'due' ? sp.follow : sp.due === '1' ? 'due' : undefined;
-  const from = isDate(sp.from) ? sp.from : undefined; const to = isDate(sp.to) ? sp.to : undefined;
+  // A quick range ("last 7 days") is turned into dates here; dates typed by hand win over it.
+  const day = today();
+  const back0 = (n: number) => new Date(Date.parse(`${day}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+  const preset0 = range === 'today' ? day : range === '7d' ? back0(6) : range === '30d' ? back0(29) : range === 'month' ? `${day.slice(0, 7)}-01` : undefined;
+  const typed = isDate(sp.from) || isDate(sp.to);
+  const from = isDate(sp.from) ? sp.from : typed ? undefined : preset0; const to = isDate(sp.to) ? sp.to : typed ? undefined : preset0 ? day : undefined;
   const [fields, views, jobs, clients, recruiters, create, importer, sheetRaw, suggest, salary, activity] = await Promise.all([
     load<CustomFieldView[]>('/custom-fields', { entityType: 'candidate' }), load<ViewView[]>('/views', { entityType: 'candidates' }),
     load<JobView[]>('/job-requirements'), load<ClientView[]>('/clients'), load<RecruiterView[]>('/recruiters'), can('candidate.create'), can('import.create'),
@@ -139,7 +168,7 @@ async function Calling({ sp }: { sp: Sp }) {
   // A saved filter is a view that remembers a search instead of columns. Dates are left out: "today" changes every day.
   const savedFilters = (views ?? []).filter((v) => v.mine && v.config.filters && Object.keys(v.config.filters).length > 0);
   const filterHref = (f: Record<string, string | number | boolean>) => `/recruitment?${new URLSearchParams(Object.entries({
-    tab: 'calling', q: f.q, call: f.callStatus, stage: f.stage, client: f.clientId, job: f.jobRequirementId, follow: f.followUp, scope: f.mine === false ? 'all' : undefined,
+    tab: 'calling', q: f.q, call: f.callStatus, stage: f.stage, client: f.clientId, job: f.jobRequirementId, follow: f.followUp, cf: f.cfKey, cfv: f.cfValue, scope: f.mine === false ? 'all' : undefined,
   }).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString()}`;
   const allowed = [
     ...VIEW_ENTITIES.candidates!.columns.filter((c) => c !== 'name' && shownField(COLUMN_FIELD[c]) && (salary || (c !== 'currentCtc' && c !== 'expectedCtc'))),
@@ -148,18 +177,25 @@ async function Calling({ sp }: { sp: Sp }) {
   const picked = many(sp, 'col').filter((c) => allowed.includes(c));
   // Whose columns: the ones just ticked, else this person's saved default, else the columns the company chose in Settings
   // (followed by when they were last called and the hiring stage, which are not fields anybody fills in).
-  const preset = sheetRaw ? [...sheet.filter((f) => f.inTable).map((f) => (f.custom ? f.key : FIELD_COLUMN[f.key] ?? '')), 'lastCalledAt', 'stage'] : DEFAULT_COLUMNS;
+  const preset = sheetRaw ? ['addedAt', ...sheet.filter((f) => f.inTable).map((f) => (f.custom ? f.key : FIELD_COLUMN[f.key] ?? '')), 'recruiter', 'remarks'] : DEFAULT_COLUMNS;
   const columns = picked.length ? picked : (saved?.config.columns ?? preset).filter((c) => allowed.includes(c));
   const job = isId(sp.job) ? sp.job : undefined;
   const client = isId(sp.client) ? sp.client : undefined;
-  const query = { tab: 'calling', q: sp.q, call: callStatus, stage, scope, follow, job, client, from, to, col: picked.length ? picked.join(',') : undefined };
+  // A column the company added can be filtered on when an administrator ticked “can be filtered” for it.
+  const filterable = custom.filter((f) => f.filterable);
+  const cfKey = sp.cfv?.trim() ? filterable.find((f) => f.internalKey === sp.cf)?.internalKey : undefined;
+  const cfValue = cfKey ? sp.cfv!.trim().slice(0, 100) : undefined;
+  const query = { tab: 'calling', q: sp.q, bucket, call: callStatus, stage, scope: scope === 'mine' ? undefined : scope, follow, job, client, range: typed ? undefined : range, from: typed ? from : undefined, to: typed ? to : undefined, exp, city, role, per: per === '25' ? undefined : per, page: pageNo > 1 ? String(pageNo) : undefined, cf: cfKey, cfv: cfValue, col: picked.length ? picked.join(',') : undefined };
   const res = await loadPaged<CandidateView>('/candidates', {
-    q: sp.q, callStatus, stage, mine: scope === 'mine' ? 'true' : undefined, followUpDue: follow === 'due' ? 'true' : undefined, followUp: follow === 'today' || follow === 'overdue' ? follow : undefined,
-    jobRequirementId: job, clientId: client, calledFrom: from, calledTo: to,
-    withCustom: columns.some((c) => c.startsWith('cf:')) ? 'true' : undefined, cursor: sp.cursor, limit: '25',
+    q: sp.q, callStatus, stage, bucket, city, role, expMin: exp?.split('-')[0], expMax: exp?.split('-')[1], recruiterUserId: recruiterId, withRemark: columns.includes('remarks') ? 'true' : undefined, mine: scope === 'mine' ? 'true' : undefined, followUpDue: follow === 'due' ? 'true' : undefined, followUp: follow === 'today' || follow === 'overdue' ? follow : undefined,
+    jobRequirementId: job, clientId: client, calledFrom: from, calledTo: to, cfKey, cfValue,
+    withCustom: columns.some((c) => c.startsWith('cf:')) ? 'true' : undefined, page: String(pageNo), limit: per,
   });
   if (res === null) return <NoAccess what="candidates" />;
-  const back = `/recruitment?${new URLSearchParams(Object.entries({ ...query, cursor: sp.cursor }).filter(([, v]) => v) as Array<[string, string]>).toString()}`;
+  const [summary, reports] = await Promise.all([
+    load<CandidateSummary>('/candidates/summary', { mine: scope === 'mine' ? 'true' : undefined, recruiterUserId: recruiterId }), load<Array<{ key: string }>>('/reports'),
+  ]);
+  const back = `/recruitment?${new URLSearchParams(Object.entries({ ...query }).filter(([, v]) => v) as Array<[string, string]>).toString()}`;
   const jobName = (id: string | null) => (id ? jobs?.find((j) => j.id === id)?.title ?? '—' : '—');
   const cell = (c: CandidateView, key: string): ReactNode => {
     if (key.startsWith('cf:')) { const v = c.custom?.[key.slice(3)]; return v === undefined || v === null || v === '' ? '—' : Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v); }
@@ -171,7 +207,13 @@ async function Calling({ sp }: { sp: Sp }) {
       case 'source': return c.source ?? '—';
       case 'role': return c.roleTitle ?? '—';
       case 'recruiter': return recruiters?.find((r) => r.userId === c.recruiterUserId)?.name ?? '—';
-      case 'callStatus': return <CallStatusSelect candidateId={c.id} value={c.callStatus} back={back} label={c.firstName} />;
+      case 'callStatus': {
+        // Past the calls, the stage is the status; until then the recruiter picks how the call went, right here.
+        const b = stageBucket(c);
+        return b ? <div className="stack"><span className={`status-pill ${BUCKET_TONE[b]}`}>{BUCKET_LABEL[b]}</span><span className="muted small">{humanize(c.stage)}</span></div>
+          : <CallStatusSelect candidateId={c.id} value={c.callStatus} back={back} label={c.firstName} />;
+      }
+      case 'remarks': return c.remark ? <span className="clip" title={c.remark}>{c.remark}</span> : <span className="muted">—</span>;
       case 'lastCalledAt': return c.lastCalledAt ? fmtDateTime(c.lastCalledAt) : <span className="muted">Never</span>;
       case 'city': return c.city ?? '—';
       case 'experience': return years(c.totalExperienceMonths);
@@ -180,8 +222,9 @@ async function Calling({ sp }: { sp: Sp }) {
       case 'job': return jobName(c.jobRequirementId);
       case 'followUp': return c.nextFollowUpAt ? <span style={Date.parse(c.nextFollowUpAt) < Date.now() ? { color: 'var(--danger)', fontWeight: 600 } : undefined}>{fmtDateTime(c.nextFollowUpAt)}</span> : '—';
       case 'updatedAt': return fmtDateTime(c.updatedAt);
-      case 'addedAt': return fmtDateTime(c.createdAt);
+      case 'addedAt': return <span className="nowrap">{fmtDate(c.createdAt)}</span>;
       case 'skills': return c.skills.length ? c.skills.join(', ') : '—';
+      case 'languages': return c.languages.length ? c.languages.join(', ') : '—';
       case 'qualification': return c.qualification ?? '—';
       case 'currentCtc': return c.currentCtc ? inr(c.currentCtc) : '—';
       case 'expectedCtc': return c.expectedCtc ? inr(c.expectedCtc) : '—';
@@ -191,34 +234,80 @@ async function Calling({ sp }: { sp: Sp }) {
   const colLabel = (k: string) => (k.startsWith('cf:') ? custom.find((f) => `cf:${f.internalKey}` === k)?.label ?? k : field.get(COLUMN_FIELD[k] ?? '')?.label ?? COLUMN_LABEL[k] ?? humanize(k));
   const openJobs = (jobs ?? []).filter((j) => j.status === 'open');
   const activeClients = (clients ?? []).filter((c) => c.status === 'active');
-  const filtered = !!(sp.q || callStatus || stage || follow || job || client || from || to);
-  const day = today();
+  const filtered = !!(sp.q || callStatus || stage || follow || job || client || from || to || cfKey || exp || city || role);
+  const moreOpen = !!(typed || client || job || follow || stage || cfKey);
+  const href = (over: Record<string, string | undefined>) => `/recruitment?${new URLSearchParams(Object.entries({ ...query, page: undefined, ...over }).filter(([, v]) => v) as Array<[string, string]>).toString()}`;
+  const hidden = (skip: string[]) => Object.entries(query).filter(([k, v]) => v && k !== 'page' && !skip.includes(k)).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />);
+  const FILTER_KEYS = ['range', 'from', 'to', 'exp', 'city', 'role', 'scope', 'call', 'client', 'job', 'follow', 'stage', 'cf', 'cfv'];
+  const tabCount = summary ? { all: summary.total, interested: summary.interested, in_process: summary.inProcess, selected: summary.selected, closed: summary.closed } : null;
+  const total = res.total ?? res.rows.length;
+  const lastPage = Math.max(1, Math.ceil(total / Number(per)));
+  const first = total === 0 ? 0 : (pageNo - 1) * Number(per) + 1;
+  // 1 2 3 4 5 … 50: the first pages, the ones around where you are, and the last.
+  const pages = [...new Set([1, 2, 3, 4, 5, pageNo - 1, pageNo, pageNo + 1, lastPage].filter((n) => n >= 1 && n <= lastPage))].sort((x, y) => x - y);
+  const bulk = (await can('candidate.update')) && (recruiters ?? []).length > 0;
+  const whose = scope === 'mine' ? 'your' : recruiterId ? `${recruiters?.find((r) => r.userId === recruiterId)?.name ?? 'this recruiter'}’s` : 'all';
   return (
     <>
-      {activity && (
-        <Tiles items={[
-          { label: 'Calls logged today', value: activity.today.calls, tone: 'strong' },
-          { label: 'Interested today', value: activity.today.interested, tone: activity.today.interested ? 'ok' : undefined },
-          { label: 'Follow-ups due today', value: <Link href="/recruitment?tab=calling&follow=today">{activity.today.followUpsToday}</Link>, tone: activity.today.followUpsToday ? 'warn' : undefined },
-          { label: 'Follow-ups overdue', value: <Link href="/recruitment?tab=calling&follow=overdue">{activity.today.followUpsOverdue}</Link>, tone: activity.today.followUpsOverdue ? 'bad' : 'ok' },
-        ]} />
+      <div className="cand-head">
+        <div className="cand-title"><h2>Candidates</h2><p>Everyone on {whose === 'all' ? 'the company’s' : whose} calling sheet: where each one stands and what was said last.</p></div>
+        <form className="cand-search" role="search">
+          {hidden(['q'])}
+          <Icon name="search" size={18} />
+          <input name="q" defaultValue={sp.q} placeholder="Search by name, phone, email, skill or role…" aria-label="Search candidates" />
+        </form>
+        {create && <a className="btn primary" href="#add-candidate"><Icon name="plus" size={16} />Add candidate</a>}
+        {reports?.some((r) => r.key === 'candidates') && <Link className="btn" href="/reports?key=candidates"><Icon name="download" size={16} />Export</Link>}
+      </div>
+      {summary && (
+        <div className="cand-stats">
+          {([
+            ['Total candidates', summary.total, 'user', '', href({ bucket: undefined })], ['Added this month', summary.thisMonth, 'calendar', '', href({ bucket: undefined, range: 'month', from: undefined, to: undefined })],
+            ['Interested', summary.interested, 'users', 'ok', href({ bucket: 'interested' })], ['In process', summary.inProcess, 'layers', 'info', href({ bucket: 'in_process' })],
+            ['Selected', summary.selected, 'check', 'ok', href({ bucket: 'selected' })], ['Closed', summary.closed, 'x', 'bad', href({ bucket: 'closed' })],
+          ] as Array<[string, number, 'user' | 'calendar' | 'users' | 'layers' | 'check' | 'x', string, string]>).map(([label, n, icon, tone, to2]) => (
+            <Link key={label} className="cand-stat" href={to2}><span className={`stat-ico ${tone}`}><Icon name={icon} size={20} /></span><span><span className="cand-stat-label">{label}</span><b>{n.toLocaleString('en-IN')}</b></span></Link>
+          ))}
+        </div>
       )}
-      <form className="row card" role="search" style={{ marginBottom: 16 }}>
-        <input type="hidden" name="tab" value="calling" />{picked.length > 0 && <input type="hidden" name="col" value={picked.join(',')} />}
-        <label>Search<input name="q" defaultValue={sp.q} placeholder="Name, phone, email, skill, code or role" /></label>
-        <label>Called or added from<input type="date" name="from" defaultValue={from} max={day} /></label>
-        <label>To<input type="date" name="to" defaultValue={to} max={day} /></label>
-        <label>{colLabel('callStatus')}<select name="call" defaultValue={callStatus ?? ''}><option value="">Any</option>{CALL_STATUSES.map((s) => <option key={s} value={s}>{CALL_LABEL[s]}</option>)}</select></label>
-        <label>{colLabel('client')}<select name="client" defaultValue={client ?? ''}><option value="">Any</option>{(clients ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-        <label>{colLabel('job')}<select name="job" defaultValue={job ?? ''}><option value="">Any</option>{(jobs ?? []).map((j) => <option key={j.id} value={j.id}>{j.title} ({j.code})</option>)}</select></label>
-        <label>Follow-up<select name="follow" defaultValue={follow ?? ''}><option value="">Any</option><option value="today">Due today</option><option value="overdue">Overdue</option><option value="due">Due or overdue</option></select></label>
-        <label>Stage<select name="stage" defaultValue={stage ?? ''}><option value="">Any</option>{CANDIDATE_STAGES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}</select></label>
-        <label>Whose<select name="scope" defaultValue={scope}><option value="mine">My candidates</option><option value="all">Everyone&apos;s</option></select></label>
-        <button className="btn">Filter</button>
-        <Link className="btn" href={`/recruitment?tab=calling&from=${day}&to=${day}`}>Today</Link>
-        {filtered && <Link className="btn" href="/recruitment?tab=calling">Clear</Link>}
+      {activity && (
+        <p className="cand-today">
+          <b>Today</b><span>{activity.today.calls} {activity.today.calls === 1 ? 'call' : 'calls'} logged</span><span>{activity.today.interested} interested</span>
+          <Link href="/recruitment?tab=calling&follow=today">{activity.today.followUpsToday} follow-ups due</Link>
+          <Link className={activity.today.followUpsOverdue ? 'bad' : undefined} href="/recruitment?tab=calling&follow=overdue">{activity.today.followUpsOverdue} overdue</Link>
+        </p>
+      )}
+      <nav className="cand-tabs" aria-label="Which candidates">
+        <Link href={href({ bucket: undefined })} aria-current={!bucket ? 'page' : undefined}>All candidates{tabCount ? ` (${tabCount.all.toLocaleString('en-IN')})` : ''}</Link>
+        {CANDIDATE_BUCKETS.map((b) => <Link key={b} href={href({ bucket: b })} aria-current={bucket === b ? 'page' : undefined}>{BUCKET_LABEL[b]}{tabCount ? ` (${tabCount[b].toLocaleString('en-IN')})` : ''}</Link>)}
+      </nav>
+      <form className="cand-filters">
+        {hidden(FILTER_KEYS)}
+        <label className="fsel"><Icon name="calendar" size={16} /><select name="range" defaultValue={typed ? '' : range ?? ''} aria-label="Date range"><option value="">Date range</option>{RANGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        <label className="fsel"><Icon name="briefcase" size={16} /><select name="exp" defaultValue={exp ?? ''} aria-label="Experience"><option value="">Experience</option>{EXPERIENCE.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        <label className="fsel"><Icon name="pin" size={16} /><select name="city" defaultValue={city ?? ''} aria-label={colLabel('city')}><option value="">Location</option>{[...new Set([...(summary?.cities ?? []), ...(city ? [city] : [])])].map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+        <label className="fsel"><Icon name="layers" size={16} /><select name="role" defaultValue={role ?? ''} aria-label={colLabel('role')}><option value="">Profile</option>{[...new Set([...(summary?.roles ?? []), ...(role ? [role] : [])])].map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+        <label className="fsel"><Icon name="users" size={16} /><select name="scope" defaultValue={scope} aria-label="Recruiter"><option value="mine">My candidates</option><option value="all">All recruiters</option>{(recruiters ?? []).map((r) => <option key={r.userId} value={r.userId}>{r.name}</option>)}</select></label>
+        <label className="fsel"><Icon name="filter" size={16} /><select name="call" defaultValue={callStatus ?? ''} aria-label={colLabel('callStatus')}><option value="">Status</option>{CALL_STATUSES.map((x) => <option key={x} value={x}>{CALL_LABEL[x]}</option>)}</select></label>
+        <details className="cand-more" open={moreOpen}>
+          <summary><Icon name="sliders" size={16} />More filters</summary>
+          <div className="cand-more-body">
+            <label>Called or added from<input type="date" name="from" defaultValue={typed ? from : undefined} max={day} /></label>
+            <label>To<input type="date" name="to" defaultValue={typed ? to : undefined} max={day} /></label>
+            <label>{colLabel('client')}<select name="client" defaultValue={client ?? ''}><option value="">Any</option>{(clients ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            <label>{colLabel('job')}<select name="job" defaultValue={job ?? ''}><option value="">Any</option>{(jobs ?? []).map((j) => <option key={j.id} value={j.id}>{j.title} ({j.code})</option>)}</select></label>
+            <label>Follow-up<select name="follow" defaultValue={follow ?? ''}><option value="">Any</option><option value="today">Due today</option><option value="overdue">Overdue</option><option value="due">Due or overdue</option></select></label>
+            <label>Exact stage<select name="stage" defaultValue={stage ?? ''}><option value="">Any</option>{CANDIDATE_STAGES.map((x) => <option key={x} value={x}>{humanize(x)}</option>)}</select></label>
+            {filterable.length > 0 && <label>Your own column<select name="cf" defaultValue={cfKey ?? ''}><option value="">Any</option>{filterable.map((f) => <option key={f.internalKey} value={f.internalKey}>{f.label}</option>)}</select></label>}
+            {filterable.length > 0 && <label>is<input name="cfv" defaultValue={cfValue ?? ''} placeholder="Exact value" maxLength={100} /></label>}
+          </div>
+        </details>
+        <span className="cand-filters-end">
+          {(filtered || scope !== 'mine') && <Link className="cand-reset" href={href(Object.fromEntries([...FILTER_KEYS, 'q'].map((k) => [k, undefined])))}>Reset</Link>}
+          <button className="btn primary"><Icon name="filter" size={16} />Apply filters</button>
+        </span>
       </form>
-      {(savedFilters.length > 0 || (filtered && (sp.q || callStatus || stage || follow || job || client || scope === 'all'))) && (
+      {(savedFilters.length > 0 || (filtered && (sp.q || callStatus || stage || follow || job || client || cfKey || scope === 'all'))) && (
         <div className="row" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
           {savedFilters.length > 0 && <span className="muted">My saved filters:</span>}
           {savedFilters.map((v) => (
@@ -227,26 +316,52 @@ async function Calling({ sp }: { sp: Sp }) {
               <ActionButton method="DELETE" path={`/views/${v.id}`} back="/recruitment?tab=calling" ok="Saved filter deleted" button="×" confirm={`Delete the saved filter “${v.name}”?`} />
             </span>
           ))}
-          {filtered && (sp.q || callStatus || stage || follow || job || client || scope === 'all') && savedFilters.length < 12 && (
+          {filtered && (sp.q || callStatus || stage || follow || job || client || cfKey || scope === 'all') && savedFilters.length < 12 && (
             <Details summary="Save this filter">
               <ActionForm path="/views" back={back} ok="Filter saved. It is listed above the calling sheet." button="Save filter"
                 values={Object.fromEntries(Object.entries({
                   's:entityType': 'candidates', 's:config.filters.q': sp.q, 's:config.filters.callStatus': callStatus, 's:config.filters.stage': stage, 's:config.filters.clientId': client,
-                  's:config.filters.jobRequirementId': job, 's:config.filters.followUp': follow, 'b:config.filters.mine': scope === 'all' ? 'false' : undefined,
+                  's:config.filters.jobRequirementId': job, 's:config.filters.followUp': follow, 's:config.filters.cfKey': cfKey, 's:config.filters.cfValue': cfValue, 'b:config.filters.mine': scope === 'all' ? 'false' : undefined,
                 }).filter(([, v]) => v) as Array<[string, string]>)}
                 fields={[{ name: 's:name', label: 'Name for this filter', required: true, maxLength: 60, placeholder: 'For example: Interested, Acme', hint: 'Only you see it. The date range is not saved.' }]} />
             </Details>
           )}
         </div>
       )}
-      <Card wide title="Calling sheet" desc="Pick how each call went in the Call status column: it saves straight away and is logged on the candidate. Interested candidates move into My candidates."
-        action={<Details summary="Choose columns"><ColumnPicker allowed={allowed} columns={columns} label={colLabel} query={query} saved={saved} addColumn={addColumn} /></Details>}>
-        <Table sticky rows={res.rows} cols={[
-          { h: field.get('firstName')?.label === 'First name' || !field.get('firstName') ? 'Name' : field.get('firstName')!.label, c: (c) => <div className="stack"><Link href={`/recruitment/candidates/${c.id}`}>{fullName(c)}</Link><span className="muted">{c.candidateCode}</span></div> },
-          ...columns.map((k) => ({ h: colLabel(k), c: (c: CandidateView) => cell(c, k) })),
-        ]} empty={<Empty icon="phone" title="No candidates match">{filtered ? 'Try a different search or filter.' : scope === 'mine' ? 'Candidates you add, or that are assigned to you, appear here. Switch “Whose” to Everyone’s to see the whole database.' : 'Add your first candidate below.'}</Empty>} />
-      </Card>
-      <Pager base="/recruitment" query={query} nextCursor={res.next} started={!!sp.cursor} />
+      {bulk && <BulkBar back={back} recruiters={(recruiters ?? []).map((r) => [r.userId, r.name])} />}
+      <div className="cand-table">
+        <Table sticky rows={res.rows} rowClass={(c) => (stageBucket(c) === 'selected' ? 'row-ok' : undefined)} cols={[
+          ...(bulk ? [{ h: '', tight: true, head: <SelectAll />, c: (c: CandidateView) => <RowCheck id={c.id} name={fullName(c)} /> }] : []),
+          // The date leads the row when it is the first column chosen, as on a paper calling sheet.
+          ...(columns[0] === 'addedAt' ? [{ h: colLabel('addedAt'), c: (c: CandidateView) => cell(c, 'addedAt') }] : []),
+          { h: field.get('firstName')?.label === 'First name' || !field.get('firstName') ? 'Name' : field.get('firstName')!.label, c: (c) => <div className="stack"><Link className="cand-name" href={`/recruitment/candidates/${c.id}`}>{fullName(c)}</Link><span className="muted small">{c.candidateCode}</span></div> },
+          ...columns.filter((k) => k !== 'addedAt' || columns[0] !== 'addedAt').map((k) => ({ h: colLabel(k), c: (c: CandidateView) => cell(c, k) })),
+          { h: '', head: <ColumnsButton />, c: (c) => <RowMenu label={`Actions for ${fullName(c)}`} items={[
+            { href: `/recruitment/candidates/${c.id}`, label: 'Open candidate' },
+            ...(c.phone ? [{ href: `tel:${c.phone}`, label: 'Call', plain: true }] : []), ...(c.email ? [{ href: `mailto:${c.email}`, label: 'Send an email', plain: true }] : []),
+            { href: `/recruitment/candidates/${c.id}?tab=activity`, label: 'Notes and calls' },
+          ]} /> },
+        ]} empty={<Empty icon="phone" title="No candidates match">{filtered || bucket ? 'Try a different tab, search or filter.' : scope === 'mine' ? 'Candidates you add, or that are assigned to you, appear here. Choose “All recruiters” to see the whole database.' : 'Add your first candidate below.'}</Empty>} />
+        <div className="cand-foot">
+          <span className="muted">{total === 0 ? 'No candidates' : `Showing ${first.toLocaleString('en-IN')}–${(first + res.rows.length - 1).toLocaleString('en-IN')} of ${total.toLocaleString('en-IN')} ${total === 1 ? 'candidate' : 'candidates'}`}</span>
+          <span className="cand-foot-end">
+            <form className="cand-per">{hidden(['per'])}<span className="muted">Rows per page:</span><AutoSelect name="per" value={per} options={PAGE_SIZES} label="Rows per page" /><noscript><button className="btn sm">Show</button></noscript></form>
+            {lastPage > 1 && (
+              <nav className="cand-pages" aria-label="Pages">
+                {pageNo > 1 ? <Link href={href({ page: pageNo > 2 ? String(pageNo - 1) : undefined })} aria-label="Previous page"><Icon name="chevronLeft" size={16} /></Link> : <span aria-hidden="true"><Icon name="chevronLeft" size={16} /></span>}
+                {pages.map((n, i) => (
+                  <span key={n} className="cand-pages-item">
+                    {i > 0 && n - pages[i - 1]! > 1 && <i aria-hidden="true">…</i>}
+                    <Link href={href({ page: n > 1 ? String(n) : undefined })} aria-current={n === pageNo ? 'page' : undefined} aria-label={`Page ${n}`}>{n}</Link>
+                  </span>
+                ))}
+                {pageNo < lastPage ? <Link href={href({ page: String(pageNo + 1) })} aria-label="Next page"><Icon name="chevronRight" size={16} /></Link> : <span aria-hidden="true"><Icon name="chevronRight" size={16} /></span>}
+              </nav>
+            )}
+          </span>
+        </div>
+      </div>
+      <div id="cand-columns"><Details summary="Choose columns"><ColumnPicker allowed={allowed} columns={columns} label={colLabel} query={query} saved={saved} addColumn={addColumn} /></Details></div>
       {create && <AddCandidate sp={sp} back={back} sheet={sheet} jobs={openJobs} clients={activeClients} suggest={suggest} salary={salary} importer={importer} manageFields={addColumn} />}
     </>
   );
@@ -280,6 +395,7 @@ function sheetField(f: CandidateFieldView, ctx: { jobs: JobView[]; clients: Clie
     case 'city': return { ...base, name: 's:city' };
     case 'roleTitle': return { ...base, name: 's:roleTitle', placeholder: 'For example: Java developer' };
     case 'skills': return { ...base, name: 'l:skills', placeholder: 'Java, Spring, SQL', hint: 'Separate with commas.' };
+    case 'languages': return { ...base, name: 'l:languages', placeholder: 'Hindi, English, Marathi', hint: 'Separate with commas.' };
     case 'qualification': return { ...base, name: 's:qualification', placeholder: 'For example: B.Tech, MBA' };
     case 'totalExperienceMonths': return { ...base, name: 'n:totalExperienceMonths', label: `${f.label} (months)`, kind: 'number', min: 0, hint: '24 means 2 years.' };
     case 'noticePeriodDays': return { ...base, name: 'n:noticePeriodDays', label: `${f.label} (days)`, kind: 'number', min: 0 };
@@ -296,7 +412,7 @@ function sheetField(f: CandidateFieldView, ctx: { jobs: JobView[]; clients: Clie
 }
 
 /** Manual entry. The company decides the fields, their names and their order; the recruiter only fills them in. */
-function AddCandidate({ sp, back, sheet, jobs, clients, suggest, salary, importer, manageFields }: {
+async function AddCandidate({ sp, back, sheet, jobs, clients, suggest, salary, importer, manageFields }: {
   sp: Sp; back: string; sheet: CandidateFieldView[]; jobs: JobView[]; clients: ClientView[]; suggest: CandidateSuggestions | null; salary: boolean; importer: boolean; manageFields: boolean;
 }) {
   // The entry is for the job description picked on a chip, else the one being filtered on, else the one used most recently.
@@ -307,7 +423,11 @@ function AddCandidate({ sp, back, sheet, jobs, clients, suggest, salary, importe
   // Recent ones first in the lists, so the usual choice is one click away.
   const recentFirst = <T extends { id: string }>(all: T[], recent: Array<{ id: string }>) => [...recent.map((r) => all.find((x) => x.id === r.id)).filter((x): x is T => !!x), ...all.filter((x) => !recent.some((r) => r.id === x.id))];
   const ctx = { jobs: recentFirst(jobs, suggest?.jobs ?? []), clients: recentFirst(clients, suggest?.clients ?? []), salary, job: chosenJob, client: chosenClient, suggested };
-  const formFields = sheet.filter((f) => f.visible).map((f) => sheetField(f, ctx)).filter((f): f is import('@/components/ui').FieldSpec => f !== null);
+  const notice = (await load<import('@convoy/contracts').PrivacyNoticesView>('/privacy-notices'))?.candidateNotice ?? null;
+  const formFields = [
+    ...sheet.filter((f) => f.visible).map((f) => sheetField(f, ctx)).filter((f): f is import('@/components/ui').FieldSpec => f !== null),
+    ...(notice ? [{ name: 'b:consentGiven', label: 'I told the candidate this and they agreed', kind: 'checkbox' as const, hint: 'Leave it unticked if you have not told them yet; you can record it later on the candidate’s page.' }] : []),
+  ];
   const sep = back.includes('?') ? '&' : '?';
   const pick = (k: 'fj' | 'fc', id: string) => `${back.replace(/[?&](fj|fc)=[^&]*/g, '')}${sep}${k}=${id}#add-candidate`;
   return (
@@ -320,6 +440,7 @@ function AddCandidate({ sp, back, sheet, jobs, clients, suggest, salary, importe
             {suggest.clients.length > 0 && <><span className="muted">Recent clients:</span>{suggest.clients.map((c) => <Link key={c.id} href={pick('fc', c.id)} aria-current={c.id === chosenClient ? 'true' : undefined} title={`Used ${c.uses} time${c.uses === 1 ? '' : 's'} recently`}>{c.name}</Link>)}</>}
           </div>
         )}
+        {notice && <Callout tone="plain" title="Tell the candidate">{notice}</Callout>}
         <ActionForm path="/candidates" back={back} ok="Candidate added to your calling sheet" button="Add candidate" fields={formFields} />
         <p className="hint" style={{ marginTop: 10 }}>{manageFields ? <>Rename, reorder, hide or require these fields under <Link href="/settings?tab=calling">Settings → Calling sheet fields</Link>.</> : 'Your company admin decides which fields appear here and what they are called.'}</p>
       </Card>
@@ -368,6 +489,7 @@ function pipelineCell(c: CandidateView, key: string, jobs: JobView[], clients: C
     case 'city': return c.city ?? '—';
     case 'roleTitle': return c.roleTitle ?? '—';
     case 'skills': return c.skills.length ? c.skills.join(', ') : '—';
+    case 'languages': return c.languages.length ? c.languages.join(', ') : '—';
     case 'qualification': return c.qualification ?? '—';
     case 'totalExperienceMonths': return years(c.totalExperienceMonths);
     case 'noticePeriodDays': return c.noticePeriodDays === null ? '—' : `${c.noticePeriodDays} days`;
@@ -520,6 +642,19 @@ async function Placements({ sp }: { sp: Sp }) {
 }
 
 const APPLIES = { client: 'client closure', in_house: 'in-house hire', both: 'closure' } as const;
+const SOURCE_LABEL: Record<EarningView['source'], string> = { manual: '', policy: 'By policy', task: 'For a finished task', rule: 'By a bonus or reward rule' };
+const RULE_LABEL: Record<RuleStatus, string> = { draft: 'Draft', active: 'Active', retired: 'Retired' };
+const RULE_OPTION: Record<RuleStatus, string> = { draft: 'Draft: saved, records nothing yet', active: 'Active: records an incentive for every closure', retired: 'Retired: switched off' };
+const RULE_TONE: Record<RuleStatus, 'ok' | 'warn' | undefined> = { draft: 'warn', active: 'ok', retired: undefined };
+const PERIOD_LABEL: Record<RewardRuleView['period'], string> = { month: 'month', quarter: 'quarter', half_year: 'half-year', year: 'year' };
+const rewardFields = (r: RewardRuleView | null) => [
+  { name: 's:name', label: 'Name', required: true, maxLength: 100, value: r?.name ?? '', placeholder: 'For example: 5 closures in a month' },
+  { name: 's:kind', label: 'Recorded as', kind: 'select' as const, required: true, value: r?.kind ?? 'reward', options: [['reward', 'Reward'], ['bonus', 'Bonus']] as Array<[string, string]> },
+  { name: 's:period', label: 'Period', kind: 'select' as const, required: true, value: r?.period ?? 'month', options: (['month', 'quarter', 'half_year', 'year'] as const).map((p) => [p, `Each ${PERIOD_LABEL[p]}`] as [string, string]) },
+  { name: 'n:threshold', label: 'Closures to reach', kind: 'number' as const, min: 1, required: true, value: r?.threshold ?? 5 },
+  { name: 's:amount', label: 'Amount (₹)', required: true, placeholder: '5000.00', value: r?.amount ?? '' },
+  { name: 'd:effectiveFrom', label: 'Counts closures from', kind: 'date' as const, required: true, value: r?.effectiveFrom ?? today(), hint: 'A period that started before this date is not counted.' },
+];
 const APPLIES_OPTION = { client: 'Candidates who joined a client', in_house: 'Candidates hired into our own company', both: 'Both' } as const;
 
 // ---- earnings -----------------------------------------------------------------------------------------------------------
@@ -529,6 +664,8 @@ async function Earnings({ perf, manage }: { perf: boolean; manage: boolean }) {
   const recruiters = perf ? ((await load<RecruiterView[]>('/recruiters')) ?? []) : [];
   const placements = manage ? ((await load<PlacementView[]>('/placements')) ?? []) : [];
   const rules = await load<IncentiveRules>('/incentive-rules');
+  const [preview, rewardRules] = await Promise.all([manage ? load<IncentivePreview>('/incentive-rules/preview') : null, load<RewardRuleView[]>('/reward-rules')]);
+  const liveRules = (rewardRules ?? []).filter((r) => manage || r.status === 'active');
   const days = rules?.eligibilityDays ?? 90;
   const auto = rules?.auto ?? null;
   const back = '/recruitment?tab=earnings';
@@ -553,7 +690,7 @@ async function Earnings({ perf, manage }: { perf: boolean; manage: boolean }) {
         <Table sticky rows={rows} cols={[
           { h: 'Date', c: (r) => fmtDate(r.earnedOn) },
           ...(perf ? [{ h: 'Recruiter', c: (r: EarningView) => recruiters.find((x) => x.userId === r.userId)?.name ?? '—' }] : []),
-          { h: 'Kind', c: (r) => <div className="stack"><Pill tag>{humanize(r.kind)}</Pill>{r.source === 'policy' && <span className="muted">By policy</span>}</div> },
+          { h: 'Kind', c: (r) => <div className="stack"><Pill tag>{humanize(r.kind)}</Pill>{r.source !== 'manual' && <span className="muted">{SOURCE_LABEL[r.source]}</span>}</div> },
           { h: 'For', c: (r) => <div className="stack"><strong>{r.title}</strong>{r.candidateId && r.candidateName && <Link href={`/recruitment/candidates/${r.candidateId}`}>Placement: {r.candidateName}</Link>}{r.note && <span className="muted">{r.note}</span>}</div> },
           { h: 'Amount', right: true, c: (r) => (r.status === 'void' ? <s className="muted">{inr(r.amount)}</s> : <strong>{inr(r.amount)}</strong>) },
           { h: 'Eligible from', c: (r) => (r.eligibleOn ? fmtDate(r.eligibleOn) : <span className="muted">—</span>) },
@@ -587,14 +724,42 @@ async function Earnings({ perf, manage }: { perf: boolean; manage: boolean }) {
       )}
       {manage && (
         <Card title="Incentive policy" desc="With the policy on, a fixed incentive is recorded by itself for the recruiter the moment their candidate joins. It starts as Pending, becomes Eligible after the eligibility period, and is still approved and paid by a person. One closure never gets two incentives. Changing the policy does not touch entries already recorded.">
-          {auto ? <p className="muted">{auto.enabled ? `On: ${inr(auto.amount)} for each ${APPLIES[auto.appliesTo]} from ${fmtDate(auto.effectiveFrom)}${auto.effectiveTo ? ` to ${fmtDate(auto.effectiveTo)}` : ''}.` : 'The policy is off. Incentives are recorded by hand above.'}</p> : <p className="muted">No policy yet. Incentives are recorded by hand above.</p>}
+          {auto ? <p className="muted"><Pill tone={RULE_TONE[auto.status]}>{RULE_LABEL[auto.status]}</Pill> {auto.status === 'active' ? `${inr(auto.amount)} for each ${APPLIES[auto.appliesTo]} from ${fmtDate(auto.effectiveFrom)}${auto.effectiveTo ? ` to ${fmtDate(auto.effectiveTo)}` : ''}.` : auto.status === 'draft' ? 'Saved but not running: nothing is recorded until you make it active.' : 'Retired: it records nothing any more. Entries it already made are kept.'}</p> : <p className="muted">No policy yet. Incentives are recorded by hand above.</p>}
+          {auto && preview && <Callout tone="plain"><p>Try it first: over the last {preview.days} days this policy would have covered <strong>{preview.closures}</strong> {preview.closures === 1 ? 'closure' : 'closures'}, {inr(preview.total)} in all. This is only a calculation; nothing was recorded.</p></Callout>}
           <ActionForm method="PUT" path="/incentive-rules" back={back} ok="Incentive policy saved" button="Save policy" fields={[
-            { name: 'b:auto.enabled', label: 'Record an incentive by itself for every closure', kind: 'checkbox', value: auto?.enabled ?? false },
+            { name: 's:auto.status', label: 'Where the policy stands', kind: 'select', required: true, value: auto?.status ?? 'draft', options: RULE_STATUSES.map((s) => [s, RULE_OPTION[s]]), hint: 'Save it as a draft first to see what it would do, then make it active.' },
             { name: 's:auto.amount', label: 'Amount for each closure (₹)', required: true, placeholder: '5000.00', value: auto?.amount ?? '' },
             { name: 's:auto.appliesTo', label: 'Which closures', kind: 'select', required: true, value: auto?.appliesTo ?? 'both', options: INCENTIVE_APPLIES_TO.map((k) => [k, APPLIES_OPTION[k]]) },
             { name: 'd:auto.effectiveFrom', label: 'For candidates joining from', kind: 'date', required: true, value: auto?.effectiveFrom ?? today(), hint: 'Candidates who joined before this date are not included.' },
             { name: 'z:auto.effectiveTo', label: 'Until (last joining date)', kind: 'date', value: auto?.effectiveTo ?? '', hint: 'Optional. Leave empty to keep the policy running until you switch it off.' },
           ]} />
+        </Card>
+      )}
+      {(manage || liveRules.length > 0) && (
+        <Card wide title="Bonus and reward rules" desc={manage ? 'A rule says: reach this many closures in a period and this amount is recorded. It is recorded as pending for the recruiter the moment they reach the number, once per period, and is still approved and paid by a person. A rule that is live cannot be reworded, only retired, so nobody’s promise changes under them.' : 'What your company has promised for reaching a number of closures. An amount is recorded for you when you reach it, and is paid after approval.'}>
+          <Table rows={liveRules} cols={[
+            { h: 'Rule', c: (r) => <strong>{r.name}</strong> },
+            { h: 'Promise', c: (r) => `${r.threshold} ${r.threshold === 1 ? 'closure' : 'closures'} in a ${PERIOD_LABEL[r.period]} → ${inr(r.amount)} ${r.kind}` },
+            { h: 'From', c: (r) => fmtDate(r.effectiveFrom) },
+            { h: 'Status', c: (r) => <Pill tone={RULE_TONE[r.status]}>{RULE_LABEL[r.status]}</Pill> },
+            ...(manage ? [{ h: 'This period', c: (r: RewardRuleView) => <div className="stack"><span>{r.qualifyNow} {r.qualifyNow === 1 ? 'recruiter has' : 'recruiters have'} reached it</span><span className="muted">{fmtDate(r.periodFrom)} to {fmtDate(r.periodTo)}</span></div> },
+              { h: '', c: (r: RewardRuleView) => (
+                <div className="row">
+                  {r.status === 'draft' && <ActionButton method="PATCH" path={`/reward-rules/${r.id}`} back={back} ok="The rule is live" values={{ 's:status': 'active' }} button="Make active" tone="primary" confirm={`Make “${r.name}” live? From now on it records ${inr(r.amount)} for every recruiter who reaches ${r.threshold} closures in a ${PERIOD_LABEL[r.period]}. Its terms cannot be changed afterwards.`} />}
+                  {r.status === 'draft' && (
+                    <Details summary="Edit">
+                      <ActionForm method="PATCH" path={`/reward-rules/${r.id}`} back={back} ok="Rule saved" button="Save" fields={rewardFields(r)} />
+                    </Details>
+                  )}
+                  {r.status !== 'retired' && <ActionButton method="PATCH" path={`/reward-rules/${r.id}`} back={back} ok="Rule retired" values={{ 's:status': 'retired' }} button="Retire" tone="danger" confirm={`Retire “${r.name}”? It records nothing from now on. Entries it already made are kept.`} />}
+                </div>
+              ) }] : []),
+          ]} empty={<Empty icon="gift" title="No rules yet">Add one below. It starts as a draft.</Empty>} />
+          {manage && (
+            <Details summary="Add a rule">
+              <ActionForm path="/reward-rules" back={back} ok="Rule saved as a draft. Make it active when you are ready." button="Save as draft" fields={rewardFields(null)} />
+            </Details>
+          )}
         </Card>
       )}
       {manage && (

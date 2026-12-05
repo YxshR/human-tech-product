@@ -8,6 +8,7 @@ import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
 import { notify } from '../common/notify';
+import { PostgresJobProducer } from '@convoy/jobs';
 import { ApiError, forbidden, notFound } from '../common/errors';
 
 type Row = Record<string, unknown>;
@@ -21,7 +22,12 @@ const EVENT_KEYS = NOTIFICATION_EVENTS.filter((k) => k !== 'announcement') as re
 const MAX_RECIPIENTS = 2000;
 const tpl = (r: Row): NotificationTemplateView => ({
   id: r.id as string, eventKey: (r.event_key as string | null) ?? null, name: r.name as string, title: r.title as string, body: (r.body as string | null) ?? null,
-  active: r.active as boolean, updatedAt: (r.updated_at as Date).toISOString(),
+  active: r.active as boolean, email: !!r.email, updatedAt: (r.updated_at as Date).toISOString(),
+});
+const sentView = (r: Row, sender: string): BroadcastView => ({
+  id: r.id as string, title: r.title as string, body: (r.body as string | null) ?? null, audienceLabel: String((r.audience as { label?: string }).label ?? ''), recipientCount: r.recipient_count as number,
+  sentBy: sender, createdAt: (r.created_at as Date).toISOString(), email: !!r.email, sendAt: r.send_at ? (r.send_at as Date).toISOString() : null,
+  status: r.cancelled_at ? 'cancelled' : r.send_at && (r.send_at as Date).getTime() > Date.now() ? 'scheduled' : 'sent',
 });
 
 /**
@@ -31,6 +37,7 @@ const tpl = (r: Row): NotificationTemplateView => ({
  */
 @Injectable()
 export class NotificationAdminService {
+  private readonly producer = new PostgresJobProducer();
   constructor(@Inject(Database) private readonly db: Database, @Inject(AuditService) private readonly audit: AuditService) {}
 
   async templates(a: RequestAuth): Promise<NotificationTemplateView[]> {
@@ -43,10 +50,10 @@ export class NotificationAdminService {
     return this.db.run(ctxOf(a, 'notification wording changed'), async (c) => {
       const before = (await c.query('SELECT title, body, active FROM notification_templates WHERE tenant_id=$1 AND event_key=$2 FOR UPDATE', [a.tenantId, key])).rows[0] ?? null;
       const r = (await c.query(
-        `INSERT INTO notification_templates (tenant_id, event_key, name, title, body, active, updated_by) VALUES ($1,$2,$2,$3,$4,$5,$6)
-         ON CONFLICT (tenant_id, event_key) WHERE event_key IS NOT NULL DO UPDATE SET title=EXCLUDED.title, body=EXCLUDED.body, active=EXCLUDED.active, updated_by=EXCLUDED.updated_by RETURNING *`,
-        [a.tenantId, key, b.title, b.body ?? null, b.active, a.userId])).rows[0]!;
-      await this.audit.record(c, a, 'notification_template.set', 'notification_templates', r.id as string, before, { eventKey: key, title: b.title, body: b.body ?? null, active: b.active });
+        `INSERT INTO notification_templates (tenant_id, event_key, name, title, body, active, updated_by, email) VALUES ($1,$2,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (tenant_id, event_key) WHERE event_key IS NOT NULL DO UPDATE SET title=EXCLUDED.title, body=EXCLUDED.body, active=EXCLUDED.active, updated_by=EXCLUDED.updated_by, email=EXCLUDED.email RETURNING *`,
+        [a.tenantId, key, b.title, b.body ?? null, b.active, a.userId, b.email])).rows[0]!;
+      await this.audit.record(c, a, 'notification_template.set', 'notification_templates', r.id as string, before, { eventKey: key, title: b.title, body: b.body ?? null, active: b.active, email: b.email });
       return tpl(r);
     });
   }
@@ -117,20 +124,38 @@ export class NotificationAdminService {
       const to = await this.resolve(c, a, b.audience);
       if (to.users.length === 0) throw new ApiError('invalid_state', 409, `Nobody would receive this: ${to.label} has no active sign-ins.`);
       if (to.users.length > MAX_RECIPIENTS) throw new ApiError('invalid_state', 409, `This would reach ${to.users.length} people. One message can reach at most ${MAX_RECIPIENTS}; send to smaller groups.`);
+      // Later: the people are fixed now, and the worker delivers at the time. Someone who has left by then is skipped.
+      const at = b.sendAt ? new Date(b.sendAt) : null;
+      if (at && at.getTime() < Date.now() + 60_000) throw invalid('sendAt', 'choose a time at least a minute from now, or leave it empty to send now');
+      if (at && at.getTime() > Date.now() + 60 * 86_400_000) throw invalid('sendAt', 'a message can be set at most 60 days ahead');
       const r = (await c.query(
-        `INSERT INTO notification_broadcasts (tenant_id, sent_by, title, body, audience, recipient_count) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, created_at`,
-        [a.tenantId, a.userId, b.title, b.body ?? null, JSON.stringify({ ...to.audience, label: to.label }), to.users.length])).rows[0]!;
-      await notify(c, { tenantId: a.tenantId, userIds: to.users, eventKey: 'announcement', title: b.title, body: b.body, data: { broadcastId: r.id }, dedupeKey: `broadcast:${r.id}` });
-      await this.audit.record(c, a, 'notification.send', 'notification_broadcasts', r.id as string, null, { title: b.title, audience: to.audience, recipients: to.users.length });
-      return { id: r.id as string, title: b.title, body: b.body ?? null, audienceLabel: to.label, recipientCount: to.users.length, sentBy: 'You', createdAt: (r.created_at as Date).toISOString() };
+        `INSERT INTO notification_broadcasts (tenant_id, sent_by, title, body, audience, recipient_count, email, send_at, recipient_user_ids) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::uuid[]) RETURNING *`,
+        [a.tenantId, a.userId, b.title, b.body ?? null, JSON.stringify({ ...to.audience, label: to.label }), to.users.length, b.email, at, to.users])).rows[0]!;
+      if (!at) await notify(c, { tenantId: a.tenantId, userIds: to.users, eventKey: 'announcement', title: b.title, body: b.body, data: { broadcastId: r.id }, dedupeKey: `broadcast:${r.id}` });
+      if (at || b.email) {
+        await this.producer.enqueue(c, { tenantId: a.tenantId, type: 'notification.broadcast', aggregateType: 'notification_broadcasts', aggregateId: r.id as string,
+          idempotencyKey: `broadcast:${r.id}`, payload: {}, availableAt: at ?? undefined, correlationId: a.requestId });
+      }
+      await this.audit.record(c, a, at ? 'notification.schedule' : 'notification.send', 'notification_broadcasts', r.id as string, null,
+        { title: b.title, audience: to.audience, recipients: to.users.length, email: b.email, sendAt: at ? at.toISOString() : null });
+      return sentView(r, 'You');
     });
   }
   async sent(a: RequestAuth): Promise<BroadcastView[]> {
     return this.db.run(ctxOf(a), async (c) => (await c.query(
-      `SELECT b.id, b.title, b.body, b.audience, b.recipient_count, b.created_at, u.display_name AS sender FROM notification_broadcasts b JOIN users u ON u.id=b.sent_by
-        WHERE b.tenant_id=$1 ORDER BY b.created_at DESC LIMIT 100`, [a.tenantId])).rows.map((r) => ({
-      id: r.id as string, title: r.title as string, body: (r.body as string | null) ?? null, audienceLabel: String((r.audience as { label?: string }).label ?? ''), recipientCount: r.recipient_count as number,
-      sentBy: r.sender as string, createdAt: (r.created_at as Date).toISOString(),
-    })));
+      `SELECT b.*, u.display_name AS sender FROM notification_broadcasts b JOIN users u ON u.id=b.sent_by
+        WHERE b.tenant_id=$1 ORDER BY b.created_at DESC LIMIT 100`, [a.tenantId])).rows.map((r) => sentView(r, r.sender as string)));
+  }
+  /** Calls off a message that has not gone out yet. One that has been sent cannot be taken back. */
+  async cancelScheduled(a: RequestAuth, id: string): Promise<BroadcastView> {
+    return this.db.run(ctxOf(a, 'scheduled notification cancelled'), async (c) => {
+      const cur = (await c.query('SELECT * FROM notification_broadcasts WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [a.tenantId, id])).rows[0];
+      if (!cur) throw notFound('message');
+      if (cur.cancelled_at) throw new ApiError('invalid_state', 409, 'This message was already cancelled');
+      if (!cur.send_at || (cur.send_at as Date).getTime() <= Date.now()) throw new ApiError('invalid_state', 409, 'This message has already been sent');
+      const r = (await c.query('UPDATE notification_broadcasts SET cancelled_at=now(), cancelled_by=$3 WHERE tenant_id=$1 AND id=$2 RETURNING *', [a.tenantId, id, a.userId])).rows[0]!;
+      await this.audit.record(c, a, 'notification.cancel', 'notification_broadcasts', id, { status: 'scheduled' }, { status: 'cancelled' });
+      return sentView(r, 'You');
+    });
   }
 }

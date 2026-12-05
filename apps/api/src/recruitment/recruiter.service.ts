@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { hasPermission } from '@convoy/authz';
 import {
-  AssignedTaskView, EARNING_KINDS, EarningStatus, EarningView, IncentiveRules, InterviewView, MyTaskItem, TaskAssignee, PerformanceView, Period, PlacementView, RecruiterReport, RecruiterView, TargetView,
+  AssignedTaskView, IncentivePreview, RewardRuleView, saveRewardRule, updateRewardRule, TASK_ROLE_LEVEL, TASK_RULE_DEFAULT, TASK_RULE_FALLBACK, TaskRuleView, setTaskRule, taskLevelOf, EARNING_KINDS, EarningStatus, EarningView, IncentiveRules, InterviewView, MyTaskItem, TaskAssignee, PerformanceView, Period, PlacementView, RecruiterReport, RecruiterView, TargetView,
   assignTask, assignedTaskQuery, cancelTask, completeTask, createUserTask, interviewListQuery, setIncentiveRules, updateAssignedTask, payEarning, performanceQuery, recordEarning, recruiterReportQuery, scheduleInterview, setTarget, updateInterview, voidEarning,
 } from '@convoy/contracts';
 import { Database } from '../db';
@@ -22,12 +22,15 @@ const invalid = (path: string, message: string) => new ApiError('validation_fail
 const PERSON = (col: string) => `(SELECT COALESCE(NULLIF(trim(pe.first_name || ' ' || COALESCE(pe.last_name,'')), ''), pu.display_name, pu.email_normalized) FROM users pu
   LEFT JOIN employees pe ON pe.tenant_id=$1 AND pe.user_id=pu.id WHERE pu.id=${col} LIMIT 1)`;
 const ASSIGNED = `SELECT t.id, t.owner_user_id, ${PERSON('t.owner_user_id')} AS assignee, t.title, t.notes, t.due_at, t.priority, t.completed_at, t.assigned_at, t.assigned_by,
-  ${PERSON('t.assigned_by')} AS assigner, t.started_at, t.cancelled_at, t.cancel_reason, t.completion_note, t.candidate_id FROM user_tasks t`;
+  ${PERSON('t.assigned_by')} AS assigner, t.started_at, t.cancelled_at, t.cancel_reason, t.completion_note, t.candidate_id, t.employee_id, t.bonus_amount::text AS bonus_amount,
+  (SELECT trim(re.first_name || ' ' || COALESCE(re.last_name,'')) FROM employees re WHERE re.tenant_id=t.tenant_id AND re.id=t.employee_id) AS employee_name,
+  (SELECT f.original_filename FROM stored_files f WHERE f.tenant_id=t.tenant_id AND f.id=t.completion_file_id AND f.status='clean') AS attachment_name FROM user_tasks t`;
 const assignedView = (r: Row): AssignedTaskView => ({
   id: r.id as string, userId: r.owner_user_id as string, assigneeName: (r.assignee as string | null) ?? '—', title: r.title as string, notes: s(r.notes), dueAt: iso(r.due_at), priority: r.priority as string,
   status: r.cancelled_at ? 'cancelled' : r.completed_at ? 'done' : r.due_at && (r.due_at as Date).getTime() < Date.now() ? 'overdue' : r.started_at ? 'in_progress' : 'open',
   completedAt: iso(r.completed_at), assignedAt: (r.assigned_at as Date).toISOString(), assignedByUserId: r.assigned_by as string, assignedByName: (r.assigner as string | null) ?? '—',
   completionNote: s(r.completion_note), cancelReason: s(r.cancel_reason), candidateId: s(r.candidate_id),
+  employeeId: s(r.employee_id), employeeName: s(r.employee_name), attachmentName: s(r.attachment_name), bonusAmount: s(r.bonus_amount),
 });
 const dueText = (d: string | Date | null | undefined): string | undefined => (d ? `Due ${new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}` : undefined);
 
@@ -90,7 +93,7 @@ const earningView = (r: Row, today: string): EarningView => ({
   id: r.id as string, userId: r.user_id as string, kind: r.kind as string, amount: r.amount as string, currency: (r.currency as string).trim(), earnedOn: r.earned_on as string,
   title: r.title as string, note: s(r.note), status: earningStatus(r.status as string, s(r.eligible_on), today), voidReason: s(r.void_reason), createdAt: (r.created_at as Date).toISOString(),
   candidateId: s(r.candidate_id), candidateName: s(r.candidate_name), eligibleOn: s(r.eligible_on), approvedAt: iso(r.approved_at), paidOn: s(r.paid_on),
-  source: r.source === 'policy' ? 'policy' : 'manual',
+  source: (['policy', 'task', 'rule'] as const).find((x) => x === r.source) ?? 'manual',
 });
 /** When the candidate joined, in the company's own days. Null when they have not joined. */
 const JOINED_ON = `(SELECT to_char((max(h.changed_at) AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))::date,'YYYY-MM-DD')
@@ -401,6 +404,14 @@ export class RecruiterService {
       if (cur.status !== 'pending') throw new ApiError('invalid_state', 409, cur.status === 'void' ? 'This entry is void' : 'This entry is already approved');
       const today = await tenantToday(c, a.tenantId);
       if (cur.eligible_on && cur.eligible_on > today) throw new ApiError('invalid_state', 409, `This entry is not eligible until ${cur.eligible_on}`);
+      // A placement incentive needs the person to have stayed for the whole eligibility period.
+      const gone = (await c.query(
+        `SELECT 1 FROM recruiter_earnings e JOIN candidates k ON k.tenant_id=e.tenant_id AND k.id=e.candidate_id
+           LEFT JOIN employees emp ON emp.tenant_id=k.tenant_id AND emp.id=k.converted_employee_id
+          WHERE e.tenant_id=$1 AND e.id=$2 AND e.kind='incentive' AND e.eligible_on IS NOT NULL
+            AND (k.left_on < e.eligible_on OR k.current_stage <> 'joined'
+                 OR (emp.employment_status IN ('exited','archived') AND COALESCE(emp.last_working_date, emp.exited_at) < e.eligible_on))`, [a.tenantId, id])).rows[0];
+      if (gone) throw new ApiError('invalid_state', 409, 'The person left before completing the eligibility period, so this incentive cannot be approved. Void it with a reason.');
       await c.query(`UPDATE recruiter_earnings SET status='active', approved_by=$3, approved_at=now() WHERE tenant_id=$1 AND id=$2`, [a.tenantId, id, a.userId]);
       await this.audit.record(c, a, 'recruiter.earning_approve', 'recruiter_earnings', id, { status: 'eligible' }, { status: 'approved' });
       if (cur.user_id !== a.userId) {
@@ -451,12 +462,14 @@ export class RecruiterService {
       const now = Date.now();
       const items: MyTaskItem[] = [];
       for (const r of (await c.query(
-        `SELECT t.id, t.title, t.notes, t.due_at, t.priority, t.completed_at, t.candidate_id, k.first_name, t.assigned_by, ${PERSON('t.assigned_by')} AS assigner, t.started_at FROM user_tasks t
+        `SELECT t.id, t.title, t.notes, t.due_at, t.priority, t.completed_at, t.candidate_id, k.first_name, t.assigned_by, ${PERSON('t.assigned_by')} AS assigner, t.started_at, t.employee_id, t.bonus_amount::text AS bonus_amount,
+                (SELECT f.original_filename FROM stored_files f WHERE f.tenant_id=t.tenant_id AND f.id=t.completion_file_id AND f.status='clean') AS attachment_name FROM user_tasks t
            LEFT JOIN candidates k ON k.tenant_id=t.tenant_id AND k.id=t.candidate_id
           WHERE t.tenant_id=$1 AND t.owner_user_id=$2 AND t.cancelled_at IS NULL AND ${done ? `t.completed_at > now() - interval '30 days'` : 't.completed_at IS NULL'}
           ORDER BY t.due_at NULLS LAST, t.created_at LIMIT 300`, [a.tenantId, a.userId])).rows) {
         items.push({ source: 'task', id: r.id, title: r.title, detail: r.notes ?? (r.first_name ? `About ${r.first_name}` : null), dueAt: iso(r.due_at), overdue: false, priority: r.priority,
-          href: r.candidate_id ? `/recruitment/candidates/${r.candidate_id}` : null, done: !!r.completed_at, completable: true, assignedBy: r.assigned_by ? (r.assigner ?? 'Your company') : null, inProgress: !!r.assigned_by && !!r.started_at && !r.completed_at });
+          href: r.candidate_id ? `/recruitment/candidates/${r.candidate_id}` : r.employee_id ? `/employees/${r.employee_id}` : null, done: !!r.completed_at, completable: true,
+          assignedBy: r.assigned_by ? (r.assigner ?? 'Your company') : null, inProgress: !!r.assigned_by && !!r.started_at && !r.completed_at, attachmentName: r.attachment_name ?? null, bonusAmount: r.bonus_amount ?? null });
       }
       if (hasPermission(a, 'candidate.read')) {
         for (const r of (await c.query(
@@ -505,14 +518,30 @@ export class RecruiterService {
   async setTaskDone(a: RequestAuth, id: string, done: boolean, body?: unknown): Promise<void> {
     const note = done ? completeTask.parse(body ?? {}).note ?? null : null;
     await this.db.run(ctxOf(a), async (c) => {
-      const cur = (await c.query('SELECT title, assigned_by, completed_at FROM user_tasks WHERE tenant_id=$1 AND id=$2 AND owner_user_id=$3 AND cancelled_at IS NULL FOR UPDATE', [a.tenantId, id, a.userId])).rows[0];
+      const cur = (await c.query('SELECT title, assigned_by, completed_at, bonus_amount::text AS bonus_amount FROM user_tasks WHERE tenant_id=$1 AND id=$2 AND owner_user_id=$3 AND cancelled_at IS NULL FOR UPDATE', [a.tenantId, id, a.userId])).rows[0];
       if (!cur) throw notFound('task');
+      const bonus = cur.assigned_by && cur.assigned_by !== a.userId ? (cur.bonus_amount as string | null) : null;
+      // A task that carries a bonus is finished with a note: that note is the evidence the approver reads.
+      if (done && !cur.completed_at && bonus && !note) throw invalid('note', 'This task carries a bonus: say what you did when you mark it done.');
       await c.query(`UPDATE user_tasks SET completed_at=${done ? 'COALESCE(completed_at, now())' : 'NULL'}, completion_note=${done ? 'COALESCE($3, completion_note)' : 'NULL'} WHERE tenant_id=$1 AND id=$2`,
         done ? [a.tenantId, id, note] : [a.tenantId, id]);
       // Whoever gave the task hears once that it is finished.
       if (done && !cur.completed_at && cur.assigned_by && cur.assigned_by !== a.userId) {
         await notify(c, { tenantId: a.tenantId, userIds: [cur.assigned_by], eventKey: 'task.completed', title: `Done: ${cur.title}`, body: note ?? 'A task you gave has been completed.',
           data: { taskId: id }, dedupeKey: `task-completed:${id}` });
+      }
+      if (done && !cur.completed_at && bonus) {
+        const today = await tenantToday(c, a.tenantId);
+        const e = (await c.query<{ id: string }>(
+          `INSERT INTO recruiter_earnings (tenant_id, user_id, kind, amount, earned_on, title, note, created_by, eligible_on, status, source, task_id)
+           VALUES ($1,$2,'bonus',$3,$4,$5,$6,$7,$4,'pending','task',$8)
+           ON CONFLICT (tenant_id, task_id) WHERE task_id IS NOT NULL AND status <> 'void' DO NOTHING RETURNING id`,
+          [a.tenantId, a.userId, bonus, today, `Task bonus: ${cur.title}`.slice(0, 150), note, cur.assigned_by, id])).rows[0];
+        if (e) await this.audit.record(c, a, 'recruiter.earning_record', 'recruiter_earnings', e.id, null, { userId: a.userId, kind: 'bonus', amount: bonus, source: 'task', taskId: id, status: 'eligible' });
+      }
+      // Reopened before anyone approved it: the bonus goes with it, and comes back when the task is finished again.
+      if (!done && cur.completed_at) {
+        await c.query(`UPDATE recruiter_earnings SET status='void', void_reason='The task was reopened' WHERE tenant_id=$1 AND task_id=$2 AND status='pending'`, [a.tenantId, id]);
       }
     });
   }
@@ -535,9 +564,79 @@ export class RecruiterService {
   // ---- tasks given to other people ----------------------------------------------------------------------------------
   /** Whom the caller may give a task to: every active member of the company except themselves. */
   async assignees(a: RequestAuth): Promise<TaskAssignee[]> {
-    return this.db.run(ctxOf(a), async (c) => (await c.query<{ user_id: string; name: string }>(
-      `SELECT m.user_id, ${PERSON('m.user_id')} AS name FROM tenant_memberships m WHERE m.tenant_id=$1 AND m.status='active' AND m.user_id<>$2 ORDER BY name LIMIT 2000`,
-      [a.tenantId, a.userId])).rows.map((r) => ({ userId: r.user_id, name: r.name })));
+    return this.db.run(ctxOf(a), (c) => this.reachable(c, a));
+  }
+  /** The rule for every role that may give tasks: the company's own where it set one, else the built-in rule. */
+  private async rulesFor(c: PoolClient, a: RequestAuth): Promise<TaskRuleView[]> {
+    const roles = (await c.query<{ role_key: string; name: string }>(
+      `SELECT r.role_key, r.name FROM roles r WHERE r.tenant_id=$1
+          AND EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.tenant_id=r.tenant_id AND rp.role_id=r.id AND rp.permission_key='task.assign') ORDER BY r.name`, [a.tenantId])).rows;
+    const own = new Map((await c.query<{ role_key: string; reach: TaskRuleView['reach']; up_to: TaskRuleView['upTo'] }>(
+      'SELECT role_key, reach, up_to FROM task_assign_rules WHERE tenant_id=$1', [a.tenantId])).rows.map((r) => [r.role_key, r]));
+    return roles.map((r) => {
+      const locked = r.role_key === 'company_admin';
+      const set = locked ? undefined : own.get(r.role_key);
+      const base = TASK_RULE_DEFAULT[r.role_key] ?? TASK_RULE_FALLBACK;
+      return { roleKey: r.role_key, roleName: r.name, level: TASK_ROLE_LEVEL[r.role_key] ?? 1, reach: set?.reach ?? base.reach, upTo: set?.up_to ?? base.upTo, custom: !!set, locked };
+    }).sort((x, y) => y.level - x.level || x.roleName.localeCompare(y.roleName));
+  }
+  /**
+   * Everyone the caller may give a task to. Each of the caller's roles that may give tasks has a rule: who it reaches
+   * (everyone, its branches, its own team) and how senior the other person may be. One role allowing it is enough.
+   * "Team" is the people who report to the caller, directly or through others, and the people in the caller's department.
+   */
+  private async reachable(c: PoolClient, a: RequestAuth): Promise<TaskAssignee[]> {
+    const rules = await this.rulesFor(c, a);
+    const rows = (await c.query<{ user_id: string; name: string; employee_id: string | null; branch_id: string | null; department_id: string | null; manager_id: string | null; roles: string[] }>(
+      `SELECT m.user_id, ${PERSON('m.user_id')} AS name, e.id AS employee_id, e.branch_id, e.department_id, e.manager_id,
+              COALESCE((SELECT array_agg(r.role_key) FROM membership_roles mr JOIN roles r ON r.tenant_id=mr.tenant_id AND r.id=mr.role_id
+                         WHERE mr.tenant_id=m.tenant_id AND mr.user_id=m.user_id), '{}') AS roles
+         FROM tenant_memberships m
+         LEFT JOIN employees e ON e.tenant_id=m.tenant_id AND e.user_id=m.user_id AND e.employment_status NOT IN ('exited', 'archived')
+        WHERE m.tenant_id=$1 AND m.status='active' LIMIT 10000`, [a.tenantId])).rows;
+    type Person = { userId: string; name: string; roles: string[]; jobs: Array<{ id: string; branch: string | null; department: string | null; manager: string | null }> };
+    const people = new Map<string, Person>();
+    for (const r of rows) {
+      const p = people.get(r.user_id) ?? { userId: r.user_id, name: r.name, roles: r.roles ?? [], jobs: [] };
+      if (r.employee_id) p.jobs.push({ id: r.employee_id, branch: r.branch_id, department: r.department_id, manager: r.manager_id });
+      people.set(r.user_id, p);
+    }
+    const me = people.get(a.userId);
+    if (!me) return [];
+    const mine = rules.filter((r) => me.roles.includes(r.roleKey) && r.reach !== 'none');
+    if (mine.length === 0) return [];
+    const myJobs = new Set(me.jobs.map((j) => j.id)); const myDepartments = new Set(me.jobs.map((j) => j.department).filter((d): d is string => !!d));
+    const reports = a.teamEmployeeIds ?? new Set<string>();
+    // A team lead reaches the team they lead, whichever department they sit in themselves.
+    if (myJobs.size) for (const d of (await c.query<{ id: string }>('SELECT id FROM departments WHERE tenant_id=$1 AND lead_employee_id = ANY($2::uuid[])', [a.tenantId, [...myJobs]])).rows) myDepartments.add(d.id);
+    const inBranch = (p: Person) => a.branchScope.mode === 'all' || p.jobs.some((j) => !!j.branch && (a.branchScope as { branchIds: ReadonlySet<string> }).branchIds.has(j.branch));
+    const inTeam = (p: Person) => p.jobs.some((j) => reports.has(j.id) || (!!j.manager && myJobs.has(j.manager)) || (!!j.department && myDepartments.has(j.department)));
+    const out: TaskAssignee[] = [];
+    for (const p of people.values()) {
+      if (p.userId === a.userId) continue;
+      const level = taskLevelOf(p.roles);
+      const ok = mine.some((r) => (r.upTo === 'anyone' || (r.upTo === 'same_or_below' ? level <= r.level : level < r.level))
+        && (r.reach === 'everyone' || (r.reach === 'branch' ? inBranch(p) : inTeam(p))));
+      if (ok) out.push({ userId: p.userId, name: p.name, level });
+    }
+    return out.sort((x, y) => x.name.localeCompare(y.name));
+  }
+  async taskRules(a: RequestAuth): Promise<TaskRuleView[]> {
+    return this.db.run(ctxOf(a), (c) => this.rulesFor(c, a));
+  }
+  /** A company administrator decides who a role can give tasks to. Tasks already given are not touched. */
+  async setTaskRule(a: RequestAuth, roleKey: string, body: unknown): Promise<TaskRuleView[]> {
+    const b = setTaskRule.parse(body);
+    return this.db.run(ctxOf(a, 'task rule changed'), async (c) => {
+      const cur = (await this.rulesFor(c, a)).find((r) => r.roleKey === roleKey);
+      if (!cur) throw notFound('role that can give tasks');
+      if (cur.locked) throw new ApiError('invalid_state', 409, 'A company administrator can always give a task to anyone.');
+      await c.query(
+        `INSERT INTO task_assign_rules (tenant_id, role_key, reach, up_to, updated_by) VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT (tenant_id, role_key) DO UPDATE SET reach=EXCLUDED.reach, up_to=EXCLUDED.up_to, updated_by=EXCLUDED.updated_by`, [a.tenantId, roleKey, b.reach, b.upTo, a.userId]);
+      await this.audit.record(c, a, 'task.rule_set', 'task_assign_rules', null, { roleKey, reach: cur.reach, upTo: cur.upTo }, { roleKey, reach: b.reach, upTo: b.upTo });
+      return this.rulesFor(c, a);
+    });
   }
   /**
    * Given tasks: the open ones, and those finished or cancelled in the last 30 days. Everyone who gives tasks sees
@@ -550,6 +649,7 @@ export class RecruiterService {
     const add = (v: unknown) => { params.push(v); return `$${params.length}`; };
     if (q.scope === 'mine') where.push(`t.assigned_by=${add(a.userId)}`);
     if (q.userId) where.push(`t.owner_user_id=${add(q.userId)}`);
+    if (q.departmentId) where.push(`EXISTS (SELECT 1 FROM employees de WHERE de.tenant_id=t.tenant_id AND de.user_id=t.owner_user_id AND de.department_id=${add(q.departmentId)})`);
     const live = 't.completed_at IS NULL AND t.cancelled_at IS NULL';
     where.push(q.status === 'done' ? `t.completed_at > now() - interval '30 days'` : q.status === 'cancelled' ? `t.cancelled_at > now() - interval '30 days'`
       : q.status === 'overdue' ? `${live} AND t.due_at < now()` : q.status === 'in_progress' ? `${live} AND t.started_at IS NOT NULL` : q.status === 'open' ? live
@@ -562,9 +662,15 @@ export class RecruiterService {
     return this.db.run(ctxOf(a, 'task assigned'), async (c) => {
       await this.assertAssignee(c, a, b.userId);
       if (b.candidateId && !(await c.query('SELECT 1 FROM candidates WHERE tenant_id=$1 AND id=$2', [a.tenantId, b.candidateId])).rows[0]) throw invalid('candidateId', 'unknown candidate');
+      if (b.employeeId) {
+        const e = (await c.query<{ branch_id: string | null }>('SELECT branch_id FROM employees WHERE tenant_id=$1 AND id=$2', [a.tenantId, b.employeeId])).rows[0];
+        if (!e || (a.branchScope.mode === 'listed' && (!e.branch_id || !a.branchScope.branchIds.has(e.branch_id)))) throw invalid('employeeId', 'unknown employee');
+      }
+      // Promising money is for the people who manage earnings; it is recorded, and approved, like any other bonus.
+      if (b.bonusAmount && !hasPermission(a, 'recruiter.manage_performance')) throw forbidden('Only someone who manages earnings can attach a bonus to a task');
       const id = (await c.query<{ id: string }>(
-        'INSERT INTO user_tasks (tenant_id, owner_user_id, title, notes, due_at, priority, assigned_by, assigned_at, candidate_id) VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8) RETURNING id',
-        [a.tenantId, b.userId, b.title, b.notes ?? null, b.dueAt ?? null, b.priority, a.userId, b.candidateId ?? null])).rows[0]!.id;
+        'INSERT INTO user_tasks (tenant_id, owner_user_id, title, notes, due_at, priority, assigned_by, assigned_at, candidate_id, employee_id, bonus_amount) VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8,$9,$10) RETURNING id',
+        [a.tenantId, b.userId, b.title, b.notes ?? null, b.dueAt ?? null, b.priority, a.userId, b.candidateId ?? null, b.employeeId ?? null, b.bonusAmount ?? null])).rows[0]!.id;
       await this.audit.record(c, a, 'task.assign', 'user_tasks', id, null, { userId: b.userId, dueAt: b.dueAt ?? null, priority: b.priority });
       await notify(c, { tenantId: a.tenantId, userIds: [b.userId], eventKey: 'task.assigned', title: `New task: ${b.title}`, body: dueText(b.dueAt), data: { taskId: id }, dedupeKey: `task-assigned:${id}:${b.userId}` });
       return assignedView((await c.query(`${ASSIGNED} WHERE t.tenant_id=$1 AND t.id=$2`, [a.tenantId, id])).rows[0]!);
@@ -573,6 +679,9 @@ export class RecruiterService {
   private async assertAssignee(c: PoolClient, a: RequestAuth, userId: string): Promise<void> {
     if (userId === a.userId) throw invalid('userId', 'add your own to-do under My tasks');
     await this.assertMember(c, a, userId);
+    if (!(await this.reachable(c, a)).some((p) => p.userId === userId)) {
+      throw invalid('userId', 'Your role does not let you give a task to this person. A company administrator decides who can give tasks to whom.');
+    }
     const open = (await c.query<{ n: number }>('SELECT count(*)::int n FROM user_tasks WHERE tenant_id=$1 AND owner_user_id=$2 AND completed_at IS NULL AND cancelled_at IS NULL', [a.tenantId, userId])).rows[0]!.n;
     if (open >= 500) throw new ApiError('conflict', 409, 'That person already has 500 open tasks.');
   }
@@ -624,9 +733,9 @@ export class RecruiterService {
   // ---- the company's incentive rules --------------------------------------------------------------------------------
   private async rules(c: PoolClient, a: RequestAuth): Promise<IncentiveRules> {
     const days = (await c.query<{ d: number }>('SELECT incentive_eligibility_days AS d FROM tenants WHERE id=$1', [a.tenantId])).rows[0]!.d;
-    const p = (await c.query<{ enabled: boolean; amount: string; applies_to: 'client' | 'in_house' | 'both'; effective_from: string; effective_to: string | null }>(
-      `SELECT enabled, amount::text AS amount, applies_to, to_char(effective_from,'YYYY-MM-DD') AS effective_from, to_char(effective_to,'YYYY-MM-DD') AS effective_to FROM recruiter_incentive_policy WHERE tenant_id=$1`, [a.tenantId])).rows[0];
-    return { eligibilityDays: days, auto: p ? { enabled: p.enabled, amount: p.amount, appliesTo: p.applies_to, effectiveFrom: p.effective_from, effectiveTo: p.effective_to } : null };
+    const p = (await c.query<{ status: 'draft' | 'active' | 'retired'; enabled: boolean; amount: string; applies_to: 'client' | 'in_house' | 'both'; effective_from: string; effective_to: string | null }>(
+      `SELECT status, enabled, amount::text AS amount, applies_to, to_char(effective_from,'YYYY-MM-DD') AS effective_from, to_char(effective_to,'YYYY-MM-DD') AS effective_to FROM recruiter_incentive_policy WHERE tenant_id=$1`, [a.tenantId])).rows[0];
+    return { eligibilityDays: days, auto: p ? { status: p.status, enabled: p.enabled, amount: p.amount, appliesTo: p.applies_to, effectiveFrom: p.effective_from, effectiveTo: p.effective_to } : null };
   }
   async incentiveRules(a: RequestAuth): Promise<IncentiveRules> {
     return this.db.run(ctxOf(a), (c) => this.rules(c, a));
@@ -642,14 +751,87 @@ export class RecruiterService {
       const before = await this.rules(c, a);
       if (b.eligibilityDays !== undefined) await c.query('UPDATE tenants SET incentive_eligibility_days=$2 WHERE id=$1', [a.tenantId, b.eligibilityDays]);
       if (b.auto) {
+        const status = b.auto.status ?? (b.auto.enabled ? 'active' : 'draft');
         await c.query(
-          `INSERT INTO recruiter_incentive_policy (tenant_id, enabled, amount, applies_to, effective_from, updated_by, effective_to) VALUES ($1,$2,$3,$4,$5,$6,$7)
-           ON CONFLICT (tenant_id) DO UPDATE SET enabled=EXCLUDED.enabled, amount=EXCLUDED.amount, applies_to=EXCLUDED.applies_to, effective_from=EXCLUDED.effective_from, updated_by=EXCLUDED.updated_by, effective_to=EXCLUDED.effective_to`,
-          [a.tenantId, b.auto.enabled, b.auto.amount, b.auto.appliesTo, b.auto.effectiveFrom, a.userId, b.auto.effectiveTo ?? null]);
+          `INSERT INTO recruiter_incentive_policy (tenant_id, enabled, amount, applies_to, effective_from, updated_by, effective_to, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+           ON CONFLICT (tenant_id) DO UPDATE SET enabled=EXCLUDED.enabled, amount=EXCLUDED.amount, applies_to=EXCLUDED.applies_to, effective_from=EXCLUDED.effective_from, updated_by=EXCLUDED.updated_by,
+             effective_to=EXCLUDED.effective_to, status=EXCLUDED.status`,
+          [a.tenantId, status === 'active', b.auto.amount, b.auto.appliesTo, b.auto.effectiveFrom, a.userId, b.auto.effectiveTo ?? null, status]);
       }
       const after = await this.rules(c, a);
       await this.audit.record(c, a, 'recruiter.incentive_rule_set', 'tenants', a.tenantId, before, after);
       return after;
+    });
+  }
+  /** What the saved policy would have recorded over the last 90 days, so it can be checked before it is made active. */
+  async incentivePreview(a: RequestAuth): Promise<IncentivePreview | null> {
+    return this.db.run(ctxOf(a), async (c) => {
+      const p = (await this.rules(c, a)).auto;
+      if (!p) return null;
+      const days = 90;
+      const n = (await c.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM (
+           SELECT k.id, k.converted_employee_id, (max(h.changed_at) AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))::date AS d
+             FROM candidates k JOIN candidate_stage_history h ON h.tenant_id=k.tenant_id AND h.candidate_id=k.id AND h.to_stage='joined'
+            WHERE k.tenant_id=$1 AND k.current_stage='joined' AND k.recruiter_user_id IS NOT NULL GROUP BY k.id) x
+          WHERE d > (now() AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))::date - $2::int
+            AND ($3 = 'both' OR ($3 = 'in_house') = (x.converted_employee_id IS NOT NULL))`, [a.tenantId, days, p.appliesTo])).rows[0]!.n;
+      return { days, closures: n, total: ((n * Math.round(Number(p.amount) * 100)) / 100).toFixed(2) };
+    });
+  }
+
+  // ---- bonus and reward rules ---------------------------------------------------------------------------------------
+  private async ruleViews(c: PoolClient, a: RequestAuth, id?: string): Promise<RewardRuleView[]> {
+    const rows = (await c.query<{ id: string; name: string; kind: 'bonus' | 'reward'; period: Period; threshold: number; amount: string; status: 'draft' | 'active' | 'retired'; effective_from: string }>(
+      `SELECT id, name, kind, period, threshold, amount::text AS amount, status, to_char(effective_from,'YYYY-MM-DD') AS effective_from FROM recruiter_reward_rules
+        WHERE tenant_id=$1 AND ($2::uuid IS NULL OR id=$2) ORDER BY (status='retired'), created_at DESC LIMIT 100`, [a.tenantId, id ?? null])).rows;
+    if (rows.length === 0) return [];
+    const fy = (await c.query<{ fy: number }>('SELECT fiscal_year_start_month AS fy FROM tenants WHERE id=$1', [a.tenantId])).rows[0]!.fy;
+    const today = await tenantToday(c, a.tenantId);
+    const out: RewardRuleView[] = [];
+    for (const r of rows) {
+      const { from, to } = periodRange(today, r.period, fy);
+      const n = (await c.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM (
+           SELECT x.u FROM (
+             SELECT k.recruiter_user_id AS u, (max(h.changed_at) AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))::date AS d
+               FROM candidates k JOIN candidate_stage_history h ON h.tenant_id=k.tenant_id AND h.candidate_id=k.id AND h.to_stage='joined'
+              WHERE k.tenant_id=$1 AND k.current_stage='joined' AND k.recruiter_user_id IS NOT NULL GROUP BY k.id, k.recruiter_user_id) x
+            WHERE x.d BETWEEN $2::date AND $3::date GROUP BY x.u HAVING count(*) >= $4) y`, [a.tenantId, from, to, r.threshold])).rows[0]!.n;
+      out.push({ id: r.id, name: r.name, kind: r.kind, period: r.period, threshold: r.threshold, amount: r.amount, status: r.status, effectiveFrom: r.effective_from, qualifyNow: n, periodFrom: from, periodTo: to });
+    }
+    return out;
+  }
+  async rewardRules(a: RequestAuth): Promise<RewardRuleView[]> {
+    return this.db.run(ctxOf(a), (c) => this.ruleViews(c, a));
+  }
+  async saveRewardRule(a: RequestAuth, body: unknown): Promise<RewardRuleView> {
+    const b = saveRewardRule.parse(body);
+    return this.db.run(ctxOf(a, 'reward rule created'), async (c) => {
+      const n = (await c.query<{ n: number }>(`SELECT count(*)::int n FROM recruiter_reward_rules WHERE tenant_id=$1 AND status<>'retired'`, [a.tenantId])).rows[0]!.n;
+      if (n >= 50) throw new ApiError('conflict', 409, 'You have 50 rules that are not retired. Retire some before adding more.');
+      const id = (await c.query<{ id: string }>(
+        `INSERT INTO recruiter_reward_rules (tenant_id, name, kind, period, threshold, amount, status, effective_from, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING id`,
+        [a.tenantId, b.name, b.kind, b.period, b.threshold, b.amount, b.status, b.effectiveFrom, a.userId])).rows[0]!.id;
+      await this.audit.record(c, a, 'recruiter.reward_rule_create', 'recruiter_reward_rules', id, null, b);
+      return (await this.ruleViews(c, a, id))[0]!;
+    });
+  }
+  /** A draft can be changed freely. A live rule keeps its terms and can only be retired; a retired rule can go live again. */
+  async updateRewardRule(a: RequestAuth, id: string, body: unknown): Promise<RewardRuleView> {
+    const b = updateRewardRule.parse(body);
+    return this.db.run(ctxOf(a, 'reward rule changed'), async (c) => {
+      const cur = (await c.query<{ status: string }>('SELECT status FROM recruiter_reward_rules WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [a.tenantId, id])).rows[0];
+      if (!cur) throw notFound('rule');
+      const terms = Object.keys(b).filter((k) => k !== 'status');
+      if (cur.status !== 'draft' && terms.length) throw new ApiError('invalid_state', 409, 'Only a draft can be reworded. Retire this rule and write a new one.');
+      if (b.status === 'draft' && cur.status !== 'draft') throw new ApiError('invalid_state', 409, 'A rule that has been live cannot go back to a draft. Retire it instead.');
+      await c.query(
+        `UPDATE recruiter_reward_rules SET name=COALESCE($3,name), kind=COALESCE($4,kind), period=COALESCE($5,period), threshold=COALESCE($6,threshold), amount=COALESCE($7,amount),
+           effective_from=COALESCE($8,effective_from), status=COALESCE($9,status), updated_by=$10 WHERE tenant_id=$1 AND id=$2`,
+        [a.tenantId, id, b.name ?? null, b.kind ?? null, b.period ?? null, b.threshold ?? null, b.amount ?? null, b.effectiveFrom ?? null, b.status ?? null, a.userId]);
+      await this.audit.record(c, a, 'recruiter.reward_rule_update', 'recruiter_reward_rules', id, { status: cur.status }, b);
+      return (await this.ruleViews(c, a, id))[0]!;
     });
   }
 }

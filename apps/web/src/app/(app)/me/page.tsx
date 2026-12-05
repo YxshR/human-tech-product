@@ -132,7 +132,7 @@ async function Bank({ id, back, docs, canUpload }: { id: string; back: string; d
       <Card wide title="Cancelled cheque and bank proof">
         <Table rows={cheques} cols={[
           { h: 'Document', c: (d) => d.title ?? humanize(d.documentType) }, { h: 'Added', c: (d) => fmtDateTime(d.createdAt) },
-          { h: 'Checked by HR', c: (d) => (d.verifiedAt ? <Pill tone="ok">Verified</Pill> : <Pill>Not yet</Pill>) },
+          { h: 'Checked by HR', c: (d) => (d.review === 'verified' ? <Pill tone="ok">Verified</Pill> : d.review === 'rejected' ? <div className="stack"><Pill tone="bad">Turned down</Pill>{d.reviewNote && <span className="muted">{d.reviewNote}</span>}<span className="muted">Please upload another.</span></div> : <Pill>Not yet</Pill>) },
           { h: '', c: (d) => d.status === 'clean' && <a className="btn sm" href={`/dl/doc/${d.id}`}>Download</a> },
         ]} empty={<Empty icon="upload" title="Nothing uploaded">A cancelled (blank) cheque shows your name, account number and IFSC in one place.</Empty>} />
       </Card>

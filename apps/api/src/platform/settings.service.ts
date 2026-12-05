@@ -2,8 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { authorizeOnEmployee, hasPermission } from '@convoy/authz';
 import {
-  BillingView, CUSTOM_COLUMN_RE, CustomFieldView, CustomValueType, PRIVACY_TRANSITIONS, PrivacyRequestView, RetentionView, SAFE_TYPE_CHANGES, VIEW_ENTITIES, ViewView,
-  createCustomField, createPrivacyRequest, createView, setCustomValues, setRetention, updateCustomField, updatePrivacyRequest, updateView,
+  BillingView, CUSTOM_COLUMN_RE, CustomFieldView, CustomValueType, PRIVACY_TRANSITIONS, PrivacyNoticesView, PrivacyRequestView, RetentionView, SAFE_TYPE_CHANGES, VIEW_ENTITIES, ViewView,
+  createCustomField, createPrivacyRequest, createView, setCustomValues, setPrivacyNotices, setRetention, updateCustomField, updatePrivacyRequest, updateView,
 } from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
@@ -43,7 +43,7 @@ export class SettingsService {
 
   // ---------------- custom fields ----------------
   private fieldView(r: Row): CustomFieldView {
-    return { id: r.id as string, entityType: r.entity_type as string, internalKey: r.internal_key as string, label: r.label as string, valueType: r.value_type as string, required: r.required as boolean, options: r.options as string[], active: r.active as boolean };
+    return { id: r.id as string, entityType: r.entity_type as string, internalKey: r.internal_key as string, label: r.label as string, valueType: r.value_type as string, required: r.required as boolean, options: r.options as string[], active: r.active as boolean, searchable: !!r.searchable, filterable: !!r.filterable };
   }
   async listFields(a: RequestAuth, entityType?: string): Promise<CustomFieldView[]> {
     if (entityType !== undefined && entityType !== 'employee' && entityType !== 'candidate') throw bad('entityType', 'expected employee or candidate');
@@ -54,8 +54,8 @@ export class SettingsService {
     const b = createCustomField.parse(body);
     return this.db.run(ctxOf(a, 'custom field created'), async (c) => {
       const r = (await c.query(
-        `INSERT INTO custom_field_definitions (tenant_id, entity_type, internal_key, label, value_type, required, options) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-        [a.tenantId, b.entityType, b.internalKey, b.label, b.valueType, b.required, JSON.stringify(b.options ?? [])])).rows[0]!;
+        `INSERT INTO custom_field_definitions (tenant_id, entity_type, internal_key, label, value_type, required, options, searchable, filterable) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [a.tenantId, b.entityType, b.internalKey, b.label, b.valueType, b.required, JSON.stringify(b.options ?? []), b.searchable, b.filterable])).rows[0]!;
       await this.audit.record(c, a, 'custom_field.create', 'custom_field_definitions', r.id, null, { entityType: b.entityType, key: b.internalKey, type: b.valueType });
       return this.fieldView(r);
     });
@@ -83,9 +83,10 @@ export class SettingsService {
         }
       }
       const r = (await c.query(
-        `UPDATE custom_field_definitions SET label=COALESCE($3,label), required=COALESCE($4,required), options=COALESCE($5::jsonb,options), active=COALESCE($6,active), value_type=$7 WHERE tenant_id=$1 AND id=$2 RETURNING *`,
-        [a.tenantId, id, b.label ?? null, b.required ?? null, options ? JSON.stringify(options) : null, b.active ?? null, to])).rows[0]!;
-      const def = (x: Row) => ({ label: x.label, valueType: x.value_type, required: x.required, options: x.options, active: x.active });
+        `UPDATE custom_field_definitions SET label=COALESCE($3,label), required=COALESCE($4,required), options=COALESCE($5::jsonb,options), active=COALESCE($6,active), value_type=$7,
+           searchable=COALESCE($8,searchable), filterable=COALESCE($9,filterable) WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+        [a.tenantId, id, b.label ?? null, b.required ?? null, options ? JSON.stringify(options) : null, b.active ?? null, to, b.searchable ?? null, b.filterable ?? null])).rows[0]!;
+      const def = (x: Row) => ({ label: x.label, valueType: x.value_type, required: x.required, options: x.options, active: x.active, searchable: x.searchable, filterable: x.filterable });
       await this.audit.record(c, a, 'custom_field.update', 'custom_field_definitions', id, def(cur), def(r));
       return this.fieldView(r);
     });
@@ -254,6 +255,28 @@ export class SettingsService {
   async listRetention(a: RequestAuth): Promise<RetentionView[]> {
     return this.db.run(ctxOf(a), async (c) => (await c.query('SELECT * FROM data_retention_policies WHERE tenant_id=$1 ORDER BY entity_type', [a.tenantId])).rows
       .map((r) => ({ entityType: r.entity_type, retainMonths: r.retain_months, actionAfter: r.action_after, legalBasis: r.legal_basis ?? null })));
+  }
+  /** The company's notices about personal data. Everyone signed in may read them: they are shown where the data is entered. */
+  async notices(a: RequestAuth): Promise<PrivacyNoticesView> {
+    return this.db.run(ctxOf(a), async (c) => {
+      const r = (await c.query<{ candidate_notice: string | null; document_notice: string | null }>('SELECT candidate_notice, document_notice FROM privacy_notices WHERE tenant_id=$1', [a.tenantId])).rows[0];
+      return { candidateNotice: r?.candidate_notice ?? null, documentNotice: r?.document_notice ?? null };
+    });
+  }
+  async setNotices(a: RequestAuth, body: unknown): Promise<PrivacyNoticesView> {
+    const b = setPrivacyNotices.parse(body);
+    await this.db.run(ctxOf(a, 'privacy notice changed'), async (c) => {
+      const before = (await c.query('SELECT candidate_notice, document_notice FROM privacy_notices WHERE tenant_id=$1 FOR UPDATE', [a.tenantId])).rows[0] ?? null;
+      const next = {
+        candidate: 'candidateNotice' in b ? (b.candidateNotice || null) : ((before?.candidate_notice as string | null) ?? null),
+        document: 'documentNotice' in b ? (b.documentNotice || null) : ((before?.document_notice as string | null) ?? null),
+      };
+      await c.query(
+        `INSERT INTO privacy_notices (tenant_id, candidate_notice, document_notice, updated_by) VALUES ($1,$2,$3,$4)
+         ON CONFLICT (tenant_id) DO UPDATE SET candidate_notice=EXCLUDED.candidate_notice, document_notice=EXCLUDED.document_notice, updated_by=EXCLUDED.updated_by`, [a.tenantId, next.candidate, next.document, a.userId]);
+      await this.audit.record(c, a, 'privacy_notice.set', 'privacy_notices', null, before ? { candidateNotice: before.candidate_notice, documentNotice: before.document_notice } : null, { candidateNotice: next.candidate, documentNotice: next.document });
+    });
+    return this.notices(a);
   }
   async setRetention(a: RequestAuth, body: unknown): Promise<RetentionView> {
     const b = setRetention.parse(body);

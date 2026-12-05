@@ -9,6 +9,7 @@ import { getAccessToken, getTenantId } from '@/lib/session';
  */
 const LINKS: Record<string, (id: string) => string> = {
   doc: (id) => `/documents/${id}/download-link`,
+  task: (id) => `/tasks/${id}/attachment-link`,
   payslip: (id) => `/me/payslips/${id}/download-link`,
   'payslip-any': (id) => `/payroll/payslips/${id}/download-link`,
   export: (id) => `/exports/${id}/download-link`,

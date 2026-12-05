@@ -118,7 +118,7 @@ CREATE TABLE recruiter_incentive_policy (
 CREATE TRIGGER trg_recruiter_incentive_policy_touch BEFORE UPDATE ON recruiter_incentive_policy FOR EACH ROW EXECUTE FUNCTION app.touch_row();
 SELECT app.apply_tenant_rls('recruiter_incentive_policy');
 -- Where an entry came from: typed in by a person, or made by the policy when a candidate joined.
-ALTER TABLE recruiter_earnings ADD COLUMN source text NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'policy'));
+ALTER TABLE recruiter_earnings ADD COLUMN source text NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'policy', 'task', 'rule'));
 
 -- ---- given tasks: progress, a finishing note, and cancelling with a reason ---------------------------------------------
 ALTER TABLE user_tasks
@@ -165,9 +165,151 @@ CREATE TABLE notification_broadcasts (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX ix_notification_broadcasts ON notification_broadcasts (tenant_id, created_at DESC);
-SELECT app.apply_tenant_rls('notification_broadcasts', 'append_only');
+SELECT app.apply_tenant_rls('notification_broadcasts');
 
 -- ---- assets: second IMEI of a dual-SIM phone, and what came with the item ----------------------------------------------
 ALTER TABLE employee_assets
   ADD COLUMN imei2 text CHECK (imei2 ~ '^[0-9]{14,16}$'),
   ADD COLUMN accessories text CHECK (char_length(accessories) <= 200);
+
+-- ---- who may give tasks to whom ---------------------------------------------------------------------------------------
+-- One row per role the company has changed; a role with no row follows the built-in rule for it.
+-- reach: who the role can reach at all (everyone, the people in its branches, its own team, nobody).
+-- up_to: how senior the other person may be (anyone, the same level or below, only below).
+CREATE TABLE task_assign_rules (
+  tenant_id uuid NOT NULL REFERENCES tenants(id),
+  role_key text NOT NULL CHECK (role_key ~ '^[a-z_]+$'),
+  reach text NOT NULL CHECK (reach IN ('everyone', 'branch', 'team', 'none')),
+  up_to text NOT NULL CHECK (up_to IN ('anyone', 'same_or_below', 'below')),
+  updated_by uuid REFERENCES users(id),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, role_key)
+);
+CREATE TRIGGER trg_task_assign_rules_touch BEFORE UPDATE ON task_assign_rules FOR EACH ROW EXECUTE FUNCTION app.touch_row();
+SELECT app.apply_tenant_rls('task_assign_rules');
+
+INSERT INTO permissions (permission_key, domain, description, sensitivity) VALUES
+  ('task.manage_rules', 'task', 'Decide which roles can give tasks, and to whom', 'normal'),
+  ('candidate.correct_call', 'candidate', 'Correct the time of a logged call, with a reason', 'normal')
+ON CONFLICT (permission_key) DO NOTHING;
+
+-- ---- correcting the time of a logged call -----------------------------------------------------------------------------
+-- The time a call was logged is taken by the system. An authorised person may correct it; the first time is kept.
+ALTER TABLE candidate_activities
+  ADD COLUMN original_created_at timestamptz,
+  ADD COLUMN time_corrected_at timestamptz,
+  ADD COLUMN time_corrected_by uuid REFERENCES users(id);
+
+-- ---- notices about personal data ---------------------------------------------------------------------------------------
+-- The company's own wording, shown where candidate details are entered and where employees upload their papers.
+CREATE TABLE privacy_notices (
+  tenant_id uuid PRIMARY KEY REFERENCES tenants(id),
+  candidate_notice text CHECK (char_length(candidate_notice) <= 2000),
+  document_notice text CHECK (char_length(document_notice) <= 2000),
+  updated_by uuid REFERENCES users(id),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TRIGGER trg_privacy_notices_touch BEFORE UPDATE ON privacy_notices FOR EACH ROW EXECUTE FUNCTION app.touch_row();
+SELECT app.apply_tenant_rls('privacy_notices');
+
+-- When the recruiter recorded that the candidate was told the notice and agreed.
+ALTER TABLE candidates
+  ADD COLUMN consent_at timestamptz,
+  ADD COLUMN consent_by uuid REFERENCES users(id);
+
+-- ---- tasks: about an employee, a file handed in with the finish, a bonus for doing it ----------------------------------
+ALTER TABLE stored_files DROP CONSTRAINT stored_files_purpose_check,
+  ADD CONSTRAINT stored_files_purpose_check CHECK (purpose IN
+    ('employee_document', 'candidate_document', 'payslip', 'import_source', 'import_result', 'export_result', 'branding', 'task_attachment'));
+ALTER TABLE user_tasks
+  ADD COLUMN employee_id uuid,
+  ADD COLUMN completion_file_id uuid,
+  ADD COLUMN bonus_amount numeric(14, 2) CHECK (bonus_amount > 0),
+  ADD CONSTRAINT fk_user_task_employee FOREIGN KEY (tenant_id, employee_id) REFERENCES employees (tenant_id, id),
+  ADD CONSTRAINT fk_user_task_file FOREIGN KEY (tenant_id, completion_file_id) REFERENCES stored_files (tenant_id, id);
+
+-- ---- a team (department) has a lead ------------------------------------------------------------------------------------
+ALTER TABLE departments
+  ADD COLUMN lead_employee_id uuid,
+  ADD CONSTRAINT fk_department_lead FOREIGN KEY (tenant_id, lead_employee_id) REFERENCES employees (tenant_id, id);
+
+-- ---- the incentive policy is a draft, live, or retired -----------------------------------------------------------------
+ALTER TABLE recruiter_incentive_policy
+  ADD COLUMN status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'retired')),
+  ADD CONSTRAINT ck_incentive_policy_live CHECK (enabled = (status = 'active'));
+
+-- ---- bonus and reward rules: reach a number of closures in a period and an entry is recorded ---------------------------
+CREATE TABLE recruiter_reward_rules (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL REFERENCES tenants(id),
+  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100),
+  kind text NOT NULL DEFAULT 'reward' CHECK (kind IN ('bonus', 'reward')),
+  period text NOT NULL CHECK (period IN ('month', 'quarter', 'half_year', 'year')),
+  threshold integer NOT NULL CHECK (threshold BETWEEN 1 AND 10000),
+  amount numeric(14, 2) NOT NULL CHECK (amount > 0),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'retired')),
+  effective_from date NOT NULL,
+  created_by uuid REFERENCES users(id),
+  updated_by uuid REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_recruiter_reward_rules_tenant_id UNIQUE (tenant_id, id)
+);
+CREATE TRIGGER trg_recruiter_reward_rules_touch BEFORE UPDATE ON recruiter_reward_rules FOR EACH ROW EXECUTE FUNCTION app.touch_row();
+SELECT app.apply_tenant_rls('recruiter_reward_rules');
+
+-- Where a ledger entry came from when a task or a rule made it. One live entry per task, and per person, rule and period.
+ALTER TABLE recruiter_earnings
+  ADD COLUMN task_id uuid,
+  ADD COLUMN rule_id uuid,
+  ADD COLUMN period_start date,
+  ADD CONSTRAINT fk_recruiter_earning_task FOREIGN KEY (tenant_id, task_id) REFERENCES user_tasks (tenant_id, id),
+  ADD CONSTRAINT fk_recruiter_earning_rule FOREIGN KEY (tenant_id, rule_id) REFERENCES recruiter_reward_rules (tenant_id, id);
+CREATE UNIQUE INDEX uq_recruiter_earning_task ON recruiter_earnings (tenant_id, task_id) WHERE task_id IS NOT NULL AND status <> 'void';
+CREATE UNIQUE INDEX uq_recruiter_earning_rule ON recruiter_earnings (tenant_id, user_id, rule_id, period_start) WHERE rule_id IS NOT NULL AND status <> 'void';
+
+-- ---- a placed person who left: the incentive needs them to stay for the whole eligibility period -----------------------
+ALTER TABLE candidates
+  ADD COLUMN left_on date,
+  ADD COLUMN left_reason text CHECK (char_length(left_reason) BETWEEN 1 AND 300),
+  ADD CONSTRAINT ck_candidate_left CHECK ((left_on IS NULL) = (left_reason IS NULL));
+
+-- ---- custom fields: which ones the search box looks in, and which ones can be filtered on ------------------------------
+ALTER TABLE custom_field_definitions
+  ADD COLUMN searchable boolean NOT NULL DEFAULT false,
+  ADD COLUMN filterable boolean NOT NULL DEFAULT false;
+
+-- ---- job descriptions: the salary on offer as numbers, beside the free-text budget -------------------------------------
+ALTER TABLE job_requirements
+  ADD COLUMN salary_min numeric(14, 2) CHECK (salary_min >= 0),
+  ADD COLUMN salary_max numeric(14, 2) CHECK (salary_max >= 0),
+  ADD COLUMN salary_period text CHECK (salary_period IN ('month', 'year')),
+  ADD CONSTRAINT ck_job_salary_range CHECK (salary_max IS NULL OR salary_min IS NULL OR salary_max >= salary_min),
+  ADD CONSTRAINT ck_job_salary_period CHECK ((salary_min IS NULL AND salary_max IS NULL) OR salary_period IS NOT NULL);
+
+-- ---- assets: when an item is due back, and when a SIM was switched off --------------------------------------------------
+ALTER TABLE employee_assets
+  ADD COLUMN due_back_on date,
+  ADD COLUMN sim_deactivated_on date,
+  ADD CONSTRAINT ck_employee_asset_due CHECK (due_back_on IS NULL OR due_back_on >= issued_on),
+  ADD CONSTRAINT ck_employee_asset_sim_off CHECK (sim_deactivated_on IS NULL OR sim_deactivated_on >= issued_on);
+
+-- ---- documents: HR can turn one down, with a note for the employee -----------------------------------------------------
+ALTER TABLE employee_documents
+  ADD COLUMN rejected_at timestamptz,
+  ADD COLUMN rejected_by uuid REFERENCES users(id),
+  ADD COLUMN review_note text CHECK (char_length(review_note) <= 500),
+  ADD CONSTRAINT ck_employee_document_review CHECK (verified_at IS NULL OR rejected_at IS NULL);
+
+-- ---- notifications: e-mail as well, and sending later ------------------------------------------------------------------
+ALTER TABLE notification_templates ADD COLUMN email boolean NOT NULL DEFAULT false;
+-- A message can be set to go out later and be called off before it does, so its row is no longer write-once.
+ALTER TABLE notification_broadcasts
+  ADD COLUMN email boolean NOT NULL DEFAULT false,
+  ADD COLUMN send_at timestamptz,
+  ADD COLUMN cancelled_at timestamptz,
+  ADD COLUMN cancelled_by uuid REFERENCES users(id),
+  ADD COLUMN recipient_user_ids uuid[] NOT NULL DEFAULT '{}';
+
+-- ---- the candidates screen: the languages a candidate speaks ---------------------------------------------------------
+ALTER TABLE candidates ADD COLUMN languages text[] NOT NULL DEFAULT '{}';

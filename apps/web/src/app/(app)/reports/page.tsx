@@ -29,7 +29,7 @@ export default async function Reports({ searchParams }: PageProps) {
             <input type="hidden" name="key" value={key.key} />
             <label>From<input type="date" name="from" defaultValue={sp.from} /></label><label>To<input type="date" name="to" defaultValue={sp.to} /></label>
             <label>As of date<input type="date" name="asOf" defaultValue={sp.asOf} /></label>{key.key === 'asset_register'
-              ? <label>Where it stands<select name="status" defaultValue={sp.status ?? ''}><option value="">Any</option><option value="with_employee">With the employee</option><option value="awaiting_acknowledgement">Waiting for the employee to confirm</option><option value="returned">Returned</option></select></label>
+              ? <label>Where it stands<select name="status" defaultValue={sp.status ?? ''}><option value="">Any</option><option value="with_employee">With the employee</option><option value="awaiting_acknowledgement">Waiting for the employee to confirm</option><option value="overdue">Overdue: past its due-back date</option><option value="returned">Returned</option></select></label>
               : <label>Status<input name="status" defaultValue={sp.status} placeholder="e.g. active" /></label>}
             <button className="btn">Apply filters</button><span className="hint" style={{ flexBasis: '100%' }}>All filters are optional. Each report uses the ones that make sense for it.</span>
           </form>

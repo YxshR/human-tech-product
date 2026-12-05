@@ -225,11 +225,16 @@ async function Documents({ id, back }: { id: string; back: string }) {
       <Card wide>
         <Table rows={docs} cols={[
           { h: 'Document', c: (d) => <><strong>{d.title ?? humanize(d.documentType)}</strong><div className="muted">{d.filename}</div></> }, { h: 'Type', c: (d) => DOC_LABEL[d.documentType] ?? humanize(d.documentType) },
-          { h: 'Status', c: (d) => (d.verifiedAt ? <Pill tone="ok">Verified</Pill> : <Pill>{d.status === 'clean' ? 'Uploaded' : humanize(d.status)}</Pill>) }, { h: 'Expires', c: (d) => fmtDate(d.expiresOn) }, { h: 'Added', c: (d) => fmtDateTime(d.createdAt) },
+          { h: 'Status', c: (d) => (d.review === 'verified' ? <Pill tone="ok">Verified</Pill> : d.review === 'rejected' ? <div className="stack"><Pill tone="bad">Turned down</Pill>{d.reviewNote && <span className="muted">{d.reviewNote}</span>}</div> : <Pill>{d.status === 'clean' ? 'Waiting to be checked' : humanize(d.status)}</Pill>) }, { h: 'Expires', c: (d) => fmtDate(d.expiresOn) }, { h: 'Added', c: (d) => fmtDateTime(d.createdAt) },
           { h: '', c: (d) => (
             <>
               <a className="btn" href={`/dl/doc/${d.id}`}>Download</a>
-              {verify && !d.verifiedAt && d.status === 'clean' && <ActionButton path={`/documents/${d.id}/verify`} back={back} ok="Document verified" button="Verify" />}
+              {verify && d.review !== 'verified' && d.status === 'clean' && <ActionButton path={`/documents/${d.id}/verify`} back={back} ok="Document verified" button="Verify" />}
+              {verify && d.review !== 'rejected' && d.status === 'clean' && (
+                <Details summary="Turn down">
+                  <ActionForm path={`/documents/${d.id}/reject`} back={back} ok="Document turned down. The employee has been told." button="Turn down" tone="danger" fields={[{ name: 's:note', label: 'What is wrong with it', required: true, maxLength: 300, placeholder: 'For example: the photo is blurred, please upload a clear scan', hint: 'The employee reads this and can upload another.' }]} />
+                </Details>
+              )}
               {del && <ActionButton method="DELETE" path={`/documents/${d.id}`} back={back} ok="Document deleted" button="Delete" tone="danger" confirm={`Delete “${d.title ?? d.filename}”? This cannot be undone.`} />}
             </>
           ) },

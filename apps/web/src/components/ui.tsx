@@ -141,19 +141,21 @@ export function inr(v: string | number | null | undefined): string {
 }
 
 /** Data table. A column with an empty heading is the row's actions column (right-aligned, compact buttons). */
-export function Table<T>({ rows, cols, empty, caption, foot, sticky }: {
-  rows: T[]; cols: Array<{ h: string; c: (r: T) => ReactNode; right?: boolean }>; empty?: ReactNode; caption?: string; foot?: ReactNode;
+export function Table<T>({ rows, cols, empty, caption, foot, sticky, rowClass }: {
+  rows: T[]; cols: Array<{ h: string; c: (r: T) => ReactNode; right?: boolean; /** Shown in the heading instead of the text of `h`. */ head?: ReactNode; /** A narrow column, such as a tick box. */ tight?: boolean }>; empty?: ReactNode; caption?: string; foot?: ReactNode;
   /** A long list: the table scrolls inside its card and the column headings stay in view. */
   sticky?: boolean;
+  /** A class for one row, to tint it. */
+  rowClass?: (r: T) => string | undefined;
 }) {
-  const cls = (c: { h: string; right?: boolean }) => (c.h === '' ? 'cell-actions' : c.right ? 'num' : undefined);
+  const cls = (c: { h: string; right?: boolean; tight?: boolean }) => (c.tight ? 'cell-tight' : c.h === '' ? 'cell-actions' : c.right ? 'num' : undefined);
   return (
     <div className={sticky ? 'scroll sticky' : 'scroll'}>
       <table>
         {caption && <caption className="sr">{caption}</caption>}
-        <thead><tr>{cols.map((c, i) => <th key={c.h || `a${i}`} className={c.right ? 'num' : undefined} scope="col">{c.h || <span className="sr">Actions</span>}</th>)}</tr></thead>
+        <thead><tr>{cols.map((c, i) => <th key={c.h || `a${i}`} className={c.tight ? 'cell-tight' : c.right ? 'num' : undefined} scope="col">{c.head ?? (c.h || <span className="sr">Actions</span>)}</th>)}</tr></thead>
         <tbody>
-          {rows.map((r, i) => <tr key={i}>{cols.map((c, j) => <td key={c.h || `a${j}`} className={cls(c)}>{c.c(r)}</td>)}</tr>)}
+          {rows.map((r, i) => <tr key={i} className={rowClass?.(r)}>{cols.map((c, j) => <td key={c.h || `a${j}`} className={cls(c)}>{c.c(r)}</td>)}</tr>)}
           {rows.length === 0 && <tr><td colSpan={cols.length}>{typeof empty === 'string' || empty === undefined ? <Empty>{empty ?? 'Nothing to show.'}</Empty> : empty}</td></tr>}
         </tbody>
         {foot && rows.length > 0 && <tfoot>{foot}</tfoot>}

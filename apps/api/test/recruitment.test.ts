@@ -6,7 +6,7 @@ const ids: Record<string, string> = {};
 type M = 'get' | 'post' | 'patch' | 'put' | 'delete';
 const call = async (m: M, sub: string, t: Tenant, path: string, body?: object) => w.h.http()[m](path).set(await w.as(sub, t, { mfa: true })).send(body);
 const rc = (m: M, p: string, b?: object) => call(m, 'rc-rec', T, p, b);
-const hr = (m: M, p: string, b?: object) => call(m, 'rc-ca', T, p, b);   // company admin: reads candidates, but has no salary permission
+const hr = (m: M, p: string, b?: object) => call(m, 'rc-ca', T, p, b);   // company admin: reads candidates, salary included
 let seq = 0;
 const cand = (o: object = {}) => rc('post', '/candidates', { firstName: 'Cand', lastName: `N${++seq}`, email: `cand${seq}@example.com`, ...o });
 
@@ -15,6 +15,7 @@ beforeAll(async () => {
   T = await w.tenant('rc-a', 'rca-root'); U = await w.tenant('rc-b', 'rcb-root');
   await w.member(T, 'rca-root-boot', 'rc-rec', ['recruiter']);
   await w.member(T, 'rca-root-boot', 'rc-ca', ['company_admin']);
+  await w.member(T, 'rca-root-boot', 'rc-hr', ['hr_admin']);
   await w.member(T, 'rca-root-boot', 'rc-emp', ['employee'], [T.branch]);
   await w.member(U, 'rcb-root-boot', 'rc-urec', ['recruiter']);
 });
@@ -76,9 +77,13 @@ describe('candidates', () => {
   });
   it('salary data is permissioned separately', async () => {
     const h = await hr('get', `/candidates/${ids.ravi}`);
-    expect(h.status).toBe(200); expect(h.body.data).not.toHaveProperty('currentCtc'); expect(JSON.stringify(h.body)).not.toContain('1200000');
-    expect((await hr('post', '/candidates', { firstName: 'Hr', email: 'hr.made@example.com', currentCtc: '100' })).status).toBe(403);
-    expect((await hr('put', `/candidates/${ids.ravi}/compensation`, { currentCtc: '1', expectedCtc: '2' })).status).toBe(403);
+    expect(h.status).toBe(200); expect(h.body.data.currentCtc).toBe('1200000.00');   // an administrator sees salary
+    // HR reads candidates and their salary, but changes neither.
+    const v = await call('get', 'rc-hr', T, `/candidates/${ids.ravi}`);
+    expect(v.status).toBe(200); expect(v.body.data.currentCtc).toBe('1200000.00');
+    expect((await call('post', 'rc-hr', T, '/candidates', { firstName: 'Hr', email: 'hr.made@example.com', currentCtc: '100' })).status).toBe(403);
+    expect((await call('put', 'rc-hr', T, `/candidates/${ids.ravi}/compensation`, { currentCtc: '1', expectedCtc: '2' })).status).toBe(403);
+    expect((await call('get', 'rc-emp', T, `/candidates/${ids.ravi}`)).status).toBe(403);
     const s = await rc('put', `/candidates/${ids.ravi}/compensation`, { currentCtc: '1300000', expectedCtc: null });
     expect(s.body.data).toMatchObject({ currentCtc: '1300000.00', expectedCtc: null });
     expect((await rc('put', `/candidates/${ids.ravi}/compensation`, { currentCtc: '-5', expectedCtc: null })).status).toBe(422);

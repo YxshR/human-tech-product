@@ -44,6 +44,8 @@ export class PlatformController {
   async previewSend(@Req() req: Request, @Body() body: unknown) { return { data: await this.notifyAdmin.preview(req.auth!, body) }; }
   @Post('notifications/send') @HttpCode(201) @RequirePermission('notification.manage_templates')
   async sendNotice(@Req() req: Request, @Body() body: unknown) { return { data: await this.notifyAdmin.send(req.auth!, body) }; }
+  @Post('notifications/sent/:id/cancel') @HttpCode(200) @RequirePermission('notification.manage_templates')
+  async cancelNotice(@Req() req: Request, @Param('id', uuidParam) id: string) { return { data: await this.notifyAdmin.cancelScheduled(req.auth!, id) }; }
   @Get('notifications/sent') @RequirePermission('notification.manage_templates')
   async sentNotices(@Req() req: Request) { return { data: await this.notifyAdmin.sent(req.auth!) }; }
 
