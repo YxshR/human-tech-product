@@ -36,6 +36,8 @@ export const createBank = z.object({
   accountHolderName: text(100), accountNumber: z.string().trim().regex(/^[0-9]{9,18}$/, '9 to 18 digits'),
   ifsc: z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'expected an IFSC such as HDFC0001234'),
   bankName: text(80).optional(), effectiveFrom: isoDate,
+  /** The mobile number registered with the bank. */
+  contactPhone: plainPhone.optional(),
 }).strict();
 export const reviewBank = z.object({ comment: z.string().trim().max(300).optional() }).strict();
 
@@ -95,7 +97,9 @@ export type PersonalView = {
 };
 export type EmergencyContactView = { id: string; name: string; relationship: string; phone: string };
 export type IdentifierView = { type: IdentifierType; masked: string; verifiedAt: string | null };
-export type BankView = { id: string; accountHolderName: string; bankName: string | null; accountNumberMasked: string; ifsc: string | null; status: string; effectiveFrom: string; effectiveTo: string | null; createdBy: string | null; verifiedBy: string | null };
+export type BankView = { id: string; accountHolderName: string; bankName: string | null; accountNumberMasked: string; ifsc: string | null; status: string; effectiveFrom: string; effectiveTo: string | null; createdBy: string | null; verifiedBy: string | null; contactPhone: string | null };
+/** A bank account waiting for its second check. `enteredByYou`: the caller entered it, so someone else must verify it. */
+export type PendingBankView = { id: string; employeeId: string; employeeNumber: string; employeeName: string; branch: string | null; accountHolderName: string; bankName: string | null; accountNumberMasked: string; effectiveFrom: string; submittedAt: string; enteredByYou: boolean };
 export type DocumentView = {
   id: string; employeeId: string; documentType: string; title: string | null; filename: string | null; contentType: string; sizeBytes: number; status: string; verifiedAt: string | null; expiresOn: string | null; createdAt: string;
   educationId: string | null; previousEmploymentId: string | null;
@@ -109,11 +113,19 @@ export type ProfileChangeView = { id: string; employeeId: string; employeeName: 
 export const ASSET_TYPES = ['laptop', 'desktop', 'mobile_phone', 'sim_card', 'charger', 'headset', 'monitor', 'id_card', 'access_card', 'other'] as const;
 export const issueAsset = z.object({
   assetType: z.enum(ASSET_TYPES), description: text(200).optional(), serialNumber: text(100).optional(), issuedOn: isoDate, conditionOnIssue: text(200).optional(),
+  assetTag: text(60).optional(), quantity: z.number().int().min(1).max(999).default(1),
+  /** Phones and SIM cards. */
+  imei: z.string().trim().regex(/^[0-9]{14,16}$/, '14 to 16 digits').optional(), simNumber: plainPhone.optional(), simCarrier: text(60).optional(),
+  iccid: z.string().trim().regex(/^[0-9]{18,22}$/, '18 to 22 digits').optional(),
+  /** Second IMEI of a dual-SIM phone, and what came with the item (bag, mouse, cable). */
+  imei2: z.string().trim().regex(/^[0-9]{14,16}$/, '14 to 16 digits').optional(), accessories: text(200).optional(),
 }).strict();
 export const returnAsset = z.object({ returnedOn: isoDate, conditionOnReturn: text(200).optional() }).strict();
 export type AssetView = {
   id: string; employeeId: string; assetType: string; description: string | null; serialNumber: string | null; issuedOn: string; conditionOnIssue: string | null;
   returnedOn: string | null; conditionOnReturn: string | null; acknowledgedAt: string | null;
+  quantity: number; assetTag: string | null; imei: string | null; simNumber: string | null; simCarrier: string | null; iccid: string | null;
+  imei2: string | null; accessories: string | null;
 };
 
 export const EDUCATION_LEVELS = ['class_10', 'class_12', 'diploma', 'graduation', 'post_graduation', 'doctorate', 'certification', 'other'] as const;

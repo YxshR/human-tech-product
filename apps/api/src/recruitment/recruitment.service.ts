@@ -2,14 +2,16 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { hasPermission, inBranchScope } from '@convoy/authz';
 import {
-  ActivityView, CandidateView, ClientView, JobView, StageHistoryView, addActivity, candidateListQuery, changeStage, convertCandidate, createCandidate, createClient, createJob,
-  decodeCursor, encodeCursor, setCallStatus, setCandidateCompensation, updateCandidate, updateClient, updateJob,
+  ActivityView, CALLING_TABLE_DEFAULT, CANDIDATE_FIELDS, CandidateFieldView, FORM_ONLY_FIELDS, PIPELINE_TABLE_DEFAULT, CandidateSuggestions, CandidateView, ClientView, CustomValueType, JobView, StageHistoryView, addActivity, candidateListQuery, changeStage, convertCandidate, createCandidate, createClient, createJob,
+  decodeCursor, encodeCursor, setCallStatus, setCandidateCompensation, setCandidateField, updateCandidate, updateClient, updateJob,
 } from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
 import { ApiError, forbidden, notFound } from '../common/errors';
 import { tenantToday } from '../common/employee-access';
+import { checkCustomValue } from '../platform/settings.service';
+import { recordPolicyIncentive } from './incentive-policy';
 
 const ctxOf = (a: RequestAuth, reason?: string) => ({ tenantId: a.tenantId, userId: a.userId, reason });
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
@@ -22,7 +24,7 @@ const normalisePhone = (p: string): string => p.replace(/[^\d+]/g, '').replace(/
 const CLIENT = `SELECT id, code, name, contact, status FROM clients`;
 const clientView = (r: Row): ClientView => ({ id: r.id as string, code: r.code as string, name: r.name as string, contact: r.contact as Record<string, unknown>, status: r.status as string });
 const JOB = `SELECT j.id, j.code, j.title, j.client_id, j.location, j.openings, j.status, j.owner_user_id, to_char(j.opened_at,'YYYY-MM-DD') AS opened_at, to_char(j.closed_at,'YYYY-MM-DD') AS closed_at,
-  j.description, j.skills, j.experience_min_months, j.experience_max_months, j.budget,
+  j.description, j.skills, j.experience_min_months, j.experience_max_months, j.budget, j.qualification,
   (SELECT count(*)::int FROM candidates k WHERE k.tenant_id=j.tenant_id AND k.job_requirement_id=j.id AND k.current_stage='joined') AS filled,
   (SELECT count(*)::int FROM candidates k WHERE k.tenant_id=j.tenant_id AND k.job_requirement_id=j.id AND k.archived_at IS NULL
       AND k.current_stage NOT IN ('joined','rejected','withdrawn')) AS active_candidates FROM job_requirements j`;
@@ -31,10 +33,11 @@ const jobView = (r: Row): JobView => ({
   openings: r.openings as number, filled: r.filled as number, status: r.status as string, ownerUserId: (r.owner_user_id as string | null) ?? null, openedAt: r.opened_at as string, closedAt: (r.closed_at as string | null) ?? null,
   description: (r.description as string | null) ?? null, skills: (r.skills as string[] | null) ?? [], experienceMinMonths: (r.experience_min_months as number | null) ?? null,
   experienceMaxMonths: (r.experience_max_months as number | null) ?? null, budget: (r.budget as string | null) ?? null, activeCandidates: (r.active_candidates as number) ?? 0,
+  qualification: (r.qualification as string | null) ?? null,
 });
 const CAND = `SELECT c.id, c.candidate_code, c.first_name, c.last_name, c.email_normalized, c.phone_normalized, c.city, c.source, c.client_id, c.job_requirement_id, c.role_title,
   c.recruiter_user_id, c.total_experience_months, c.relevant_experience_months, c.notice_period_days, to_char(c.available_from,'YYYY-MM-DD') AS available_from,
-  c.current_stage, c.next_follow_up_at, c.closure_reason, c.tags, c.converted_employee_id, c.archived_at, c.version, c.call_status, c.last_called_at, c.updated_at,
+  c.current_stage, c.next_follow_up_at, c.closure_reason, c.tags, c.converted_employee_id, c.archived_at, c.version, c.call_status, c.last_called_at, c.updated_at, c.created_at, c.skills, c.qualification,
   k.current_ctc::text AS current_ctc, k.expected_ctc::text AS expected_ctc,
   to_char(c.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS updated_key
   FROM candidates c LEFT JOIN candidate_compensation k ON k.tenant_id=c.tenant_id AND k.candidate_id=c.id`;
@@ -54,6 +57,7 @@ export class RecruitmentService {
       closureReason: (r.closure_reason as string | null) ?? null, tags: r.tags as string[], convertedEmployeeId: (r.converted_employee_id as string | null) ?? null,
       archived: r.archived_at !== null, version: r.version as number,
       callStatus: r.call_status as CandidateView['callStatus'], lastCalledAt: iso(r.last_called_at as Date | null), updatedAt: (r.updated_at as Date).toISOString(),
+      createdAt: (r.created_at as Date).toISOString(), skills: (r.skills as string[] | null) ?? [], qualification: (r.qualification as string | null) ?? null,
     };
     if (hasPermission(a, 'candidate.read_salary')) { v.currentCtc = (r.current_ctc as string | null) ?? null; v.expectedCtc = (r.expected_ctc as string | null) ?? null; }
     return v;
@@ -106,10 +110,10 @@ export class RecruitmentService {
       if (b.clientId && !(await c.query('SELECT 1 FROM clients WHERE tenant_id=$1 AND id=$2', [a.tenantId, b.clientId])).rows[0]) throw invalid('clientId', 'unknown client');
       if (b.ownerUserId) await this.assertMember(c, a, b.ownerUserId, 'ownerUserId');
       const id = (await c.query<{ id: string }>(
-        `INSERT INTO job_requirements (tenant_id, client_id, code, title, location, openings, owner_user_id, opened_at, description, skills, experience_min_months, experience_max_months, budget)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,(now() AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))::date,$8,$9,$10,$11,$12) RETURNING id`,
+        `INSERT INTO job_requirements (tenant_id, client_id, code, title, location, openings, owner_user_id, opened_at, description, skills, experience_min_months, experience_max_months, budget, qualification)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,(now() AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))::date,$8,$9,$10,$11,$12,$13) RETURNING id`,
         [a.tenantId, b.clientId ?? null, b.code, b.title, b.location ?? null, b.openings, b.ownerUserId ?? null, b.description ?? null, b.skills ?? [],
-          b.experienceMinMonths ?? null, b.experienceMaxMonths ?? null, b.budget ?? null])).rows[0]!.id;
+          b.experienceMinMonths ?? null, b.experienceMaxMonths ?? null, b.budget ?? null, b.qualification ?? null])).rows[0]!.id;
       await this.audit.record(c, a, 'job.create', 'job_requirements', id, null, { code: b.code, openings: b.openings });
       return jobView((await c.query(`${JOB} WHERE j.tenant_id=$1 AND j.id=$2`, [a.tenantId, id])).rows[0]!);
     });
@@ -134,10 +138,11 @@ export class RecruitmentService {
            owner_user_id=CASE WHEN $7::boolean THEN $8 ELSE owner_user_id END, status=$9,
            closed_at=CASE WHEN $10::boolean THEN COALESCE(closed_at, (now() AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))::date) ELSE NULL END,
            description=CASE WHEN $11::boolean THEN $12 ELSE description END, skills=COALESCE($13, skills),
-           experience_min_months=$14, experience_max_months=$15, budget=CASE WHEN $16::boolean THEN $17 ELSE budget END
+           experience_min_months=$14, experience_max_months=$15, budget=CASE WHEN $16::boolean THEN $17 ELSE budget END,
+           qualification=CASE WHEN $18::boolean THEN $19 ELSE qualification END
          WHERE tenant_id=$1 AND id=$2`,
         [a.tenantId, id, b.title ?? null, 'location' in b, b.location ?? null, openings, 'ownerUserId' in b, b.ownerUserId ?? null, status, closing,
-          'description' in b, b.description ?? null, b.skills ?? null, min, max, 'budget' in b, b.budget ?? null]);
+          'description' in b, b.description ?? null, b.skills ?? null, min, max, 'budget' in b, b.budget ?? null, 'qualification' in b, b.qualification ?? null]);
       await this.audit.record(c, a, 'job.update', 'job_requirements', id, { status: cur.status, openings: cur.openings }, { status, openings });
       return jobView((await c.query(`${JOB} WHERE j.tenant_id=$1 AND j.id=$2`, [a.tenantId, id])).rows[0]!);
     });
@@ -172,11 +177,19 @@ export class RecruitmentService {
     if (q.recruiterUserId) where.push(`c.recruiter_user_id=${add(q.recruiterUserId)}`);
     if (q.followUpDue) where.push(`c.next_follow_up_at <= now() AND c.current_stage NOT IN ('joined','rejected','withdrawn')`);
     if (q.mine) where.push(`c.recruiter_user_id=${add(a.userId)}`);
+    // Days are the company's own: a call at 00:30 India time belongs to that Indian day.
+    const day = (col: string) => `(${col} AT TIME ZONE (SELECT timezone FROM tenants WHERE id=$1))::date`;
+    if (q.calledFrom && q.calledTo && q.calledTo < q.calledFrom) throw invalid('calledTo', 'must not be before the start date');
+    if (q.calledFrom) where.push(`${day('COALESCE(c.last_called_at, c.created_at)')} >= ${add(q.calledFrom)}::date`);
+    if (q.calledTo) where.push(`${day('COALESCE(c.last_called_at, c.created_at)')} <= ${add(q.calledTo)}::date`);
+    if (q.followUp === 'today') where.push(`${day('c.next_follow_up_at')} = ${day('now()')} AND c.current_stage NOT IN ('joined','rejected','withdrawn')`);
+    if (q.followUp === 'overdue') where.push(`c.next_follow_up_at < now() AND c.current_stage NOT IN ('joined','rejected','withdrawn')`);
     if (q.callStatus) where.push(`c.call_status=${add(q.callStatus)}`);
     if (q.pipeline) where.push(`(c.call_status='interested' OR c.current_stage IN ('screening','submitted_to_client','interview','selected_offer','on_hold'))`);
     if (q.q) {
       const p = add(like(q.q));
-      where.push(`(c.first_name ILIKE ${p} OR c.last_name ILIKE ${p} OR c.candidate_code ILIKE ${p} OR c.email_normalized ILIKE ${p} OR c.phone_normalized ILIKE ${p} OR c.role_title ILIKE ${p})`);
+      where.push(`(c.first_name ILIKE ${p} OR c.last_name ILIKE ${p} OR c.candidate_code ILIKE ${p} OR c.email_normalized ILIKE ${p} OR c.phone_normalized ILIKE ${p} OR c.role_title ILIKE ${p}
+        OR (c.first_name || ' ' || COALESCE(c.last_name,'')) ILIKE ${p} OR EXISTS (SELECT 1 FROM unnest(c.skills) sk WHERE sk ILIKE ${p}))`);
     }
     if (q.cursor) {
       let key: Array<string | number>;
@@ -215,22 +228,166 @@ export class RecruitmentService {
     if ((b.currentCtc !== undefined || b.expectedCtc !== undefined) && !hasPermission(a, 'candidate.read_salary')) throw forbidden('You cannot set candidate salary details');
     const email = b.email ?? null; const phone = b.phone ? normalisePhone(b.phone) : null;
     if (phone !== null && !/^\+?[0-9]{6,15}$/.test(phone)) throw invalid('phone', 'expected a phone number');
+    if (b.callStatus === 'call_back' && !b.nextFollowUpAt) throw invalid('nextFollowUpAt', 'a call-back needs a follow-up time');
     return this.db.run(ctxOf(a, 'candidate created'), async (c) => {
       await this.assertRefs(c, a, b);
+      await this.assertRequired(c, a, b as Record<string, unknown>);
+      const custom = await this.checkCustom(c, a, b.custom ?? {});
       await this.assertNoDuplicate(c, a, email, phone);
+      const called = b.callStatus !== undefined && b.callStatus !== 'not_called';
       const code = (await c.query<{ n: string }>(`SELECT app.next_number('candidate','CAN-',5::smallint) AS n`)).rows[0]!.n;
       const id = (await c.query<{ id: string }>(
         `INSERT INTO candidates (tenant_id, candidate_code, first_name, last_name, email_normalized, phone_normalized, city, source, client_id, job_requirement_id, role_title,
-           recruiter_user_id, total_experience_months, relevant_experience_months, notice_period_days, available_from, next_follow_up_at, tags, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
+           recruiter_user_id, total_experience_months, relevant_experience_months, notice_period_days, available_from, next_follow_up_at, tags, created_by,
+           skills, qualification, call_status, last_called_at, last_called_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22, CASE WHEN $23::boolean THEN now() END, CASE WHEN $23::boolean THEN $19::uuid END) RETURNING id`,
         [a.tenantId, code, b.firstName, b.lastName ?? null, email, phone, b.city ?? null, b.source ?? null, b.clientId ?? null, b.jobRequirementId ?? null, b.roleTitle ?? null,
           b.recruiterUserId ?? a.userId, b.totalExperienceMonths ?? null, b.relevantExperienceMonths ?? null, b.noticePeriodDays ?? null, b.availableFrom ?? null,
-          b.nextFollowUpAt ?? null, b.tags ?? [], a.userId])).rows[0]!.id;
+          b.nextFollowUpAt ?? null, b.tags ?? [], a.userId, b.skills ?? [], b.qualification ?? null, called ? b.callStatus : 'not_called', called])).rows[0]!.id;
+      // The first call, its note and the follow-up go on the timeline, exactly as if they had been logged on the candidate's page.
+      if (called) {
+        const label = b.callStatus!.replace(/_/g, ' ');
+        await c.query(`INSERT INTO candidate_activities (tenant_id, candidate_id, activity_type, body, call_status, created_by) VALUES ($1,$2,'call',$3,$4,$5)`,
+          [a.tenantId, id, b.note ? `Call: ${label}. ${b.note}` : `Call: ${label}`, b.callStatus, a.userId]);
+      } else if (b.note) {
+        await c.query(`INSERT INTO candidate_activities (tenant_id, candidate_id, activity_type, body, created_by) VALUES ($1,$2,'note',$3,$4)`, [a.tenantId, id, b.note, a.userId]);
+      }
+      if (b.nextFollowUpAt) {
+        await c.query(`INSERT INTO candidate_activities (tenant_id, candidate_id, activity_type, body, due_at, created_by) VALUES ($1,$2,'follow_up',$3,$4,$5)`,
+          [a.tenantId, id, b.callStatus === 'call_back' ? 'Call back' : 'Follow up', b.nextFollowUpAt, a.userId]);
+      }
+      for (const { definitionId, value } of custom) {
+        await c.query(`INSERT INTO custom_field_values (tenant_id, definition_id, entity_type, entity_id, value_json, updated_by) VALUES ($1,$2,'candidate',$3,$4,$5)`,
+          [a.tenantId, definitionId, id, JSON.stringify(value), a.userId]);
+      }
       if (b.currentCtc !== undefined || b.expectedCtc !== undefined) {
         await c.query(`INSERT INTO candidate_compensation (tenant_id, candidate_id, current_ctc, expected_ctc, updated_by) VALUES ($1,$2,$3,$4,$5)`, [a.tenantId, id, b.currentCtc ?? null, b.expectedCtc ?? null, a.userId]);
       }
       await this.audit.record(c, a, 'candidate.create', 'candidates', id, null, { candidateCode: code });
       return this.candView(a, await this.load(c, a, id));
+    });
+  }
+
+  // ---- the calling sheet's fields ------------------------------------------------------------------------------------
+  /**
+   * Every field of the calling sheet as the company has shaped it: built-in fields first in their own order, then the
+   * company's custom fields, unless a position says otherwise. Retired custom fields are left out; their values stay.
+   */
+  async fields(a: RequestAuth): Promise<CandidateFieldView[]> {
+    return this.db.run(ctxOf(a), (c) => this.loadFields(c, a));
+  }
+  private async loadFields(c: PoolClient, a: RequestAuth): Promise<CandidateFieldView[]> {
+    const settings = new Map((await c.query<{ field_key: string; label: string | null; visible: boolean; required: boolean; position: number | null; in_table: boolean | null; in_pipeline: boolean | null }>(
+      'SELECT field_key, label, visible, required, position, in_table, in_pipeline FROM candidate_field_settings WHERE tenant_id=$1', [a.tenantId])).rows.map((r) => [r.field_key, r]));
+    // A hidden field is in no table; a field with no column (a note) never is.
+    const cols = (key: string, visible: boolean, st: { in_table: boolean | null; in_pipeline: boolean | null } | undefined) => {
+      const column = !FORM_ONLY_FIELDS.includes(key);
+      return { column, inTable: column && visible && (st?.in_table ?? CALLING_TABLE_DEFAULT.includes(key)), inPipeline: column && visible && (st?.in_pipeline ?? PIPELINE_TABLE_DEFAULT.includes(key)) };
+    };
+    const defs = (await c.query<{ internal_key: string; label: string; value_type: string; required: boolean; options: string[]; visible_permission: string | null }>(
+      `SELECT internal_key, label, value_type, required, options, visible_permission FROM custom_field_definitions WHERE tenant_id=$1 AND entity_type='candidate' AND active ORDER BY created_at, internal_key`, [a.tenantId])).rows
+      .filter((d) => !d.visible_permission || hasPermission(a, d.visible_permission as never));
+    const out: CandidateFieldView[] = [];
+    CANDIDATE_FIELDS.forEach((f, i) => {
+      const st = settings.get(f.key); const locked = 'locked' in f && f.locked === true;
+      out.push({ key: f.key, label: st?.label ?? f.label, defaultLabel: f.label, custom: false, valueType: null, options: [],
+        visible: locked ? true : st?.visible ?? true, required: locked ? true : st?.required ?? false, position: st?.position ?? (i + 1) * 10, locked,
+        ...cols(f.key, locked ? true : st?.visible ?? true, st) });
+    });
+    defs.forEach((d, i) => {
+      const st = settings.get(`cf:${d.internal_key}`);
+      out.push({ key: `cf:${d.internal_key}`, label: d.label, defaultLabel: d.label, custom: true, valueType: d.value_type, options: d.options ?? [],
+        visible: st?.visible ?? true, required: d.required, position: st?.position ?? 500 + i * 10, locked: false, ...cols(`cf:${d.internal_key}`, st?.visible ?? true, st) });
+    });
+    return out.sort((x, y) => x.position - y.position || x.key.localeCompare(y.key));
+  }
+  /** A company administrator renames, hides, reorders or requires a field. The key (and every stored value) stays as it is. */
+  async setField(a: RequestAuth, key: string, body: unknown): Promise<CandidateFieldView[]> {
+    const b = setCandidateField.parse(body);
+    return this.db.run(ctxOf(a, 'calling sheet field changed'), async (c) => {
+      const builtIn = CANDIDATE_FIELDS.find((f) => f.key === key);
+      if (!builtIn) {
+        const cf = /^cf:([a-z][a-z0-9_]{1,40})$/.exec(key);
+        if (!cf || !(await c.query(`SELECT 1 FROM custom_field_definitions WHERE tenant_id=$1 AND entity_type='candidate' AND internal_key=$2`, [a.tenantId, cf[1]])).rows[0]) throw notFound('field');
+        if (b.label !== undefined || b.required !== undefined) throw invalid('label', 'rename a custom field, or make it required, under Settings → Custom fields');
+      } else if ('locked' in builtIn && builtIn.locked && (b.visible === false || b.required === false)) {
+        throw invalid('visible', `${builtIn.label} is always shown and required`);
+      }
+      // Nobody could add a candidate if both ways to reach them were hidden.
+      if (b.visible === false && (key === 'phone' || key === 'email')) {
+        const other = key === 'phone' ? 'email' : 'phone';
+        if ((await c.query('SELECT 1 FROM candidate_field_settings WHERE tenant_id=$1 AND field_key=$2 AND NOT visible', [a.tenantId, other])).rows[0]) throw invalid('visible', 'keep at least one of phone and email');
+      }
+      if (b.required && b.visible === false) throw invalid('required', 'a hidden field cannot be required');
+      if ((b.inTable || b.inPipeline) && FORM_ONLY_FIELDS.includes(key)) throw invalid(b.inTable ? 'inTable' : 'inPipeline', 'this field is part of the entry form only: the name is always the first column, and notes are kept on the candidate’s timeline');
+      const before = (await c.query('SELECT label, visible, required, position, in_table, in_pipeline FROM candidate_field_settings WHERE tenant_id=$1 AND field_key=$2 FOR UPDATE', [a.tenantId, key])).rows[0] ?? null;
+      await c.query(
+        `INSERT INTO candidate_field_settings (tenant_id, field_key, label, visible, required, position, updated_by, in_table, in_pipeline) VALUES ($1,$2,$3,COALESCE($5,true),COALESCE($7,false),$9,$10,$12,$14)
+         ON CONFLICT (tenant_id, field_key) DO UPDATE SET
+           in_table=CASE WHEN $13::boolean THEN EXCLUDED.in_table ELSE candidate_field_settings.in_table END,
+           in_pipeline=CASE WHEN $15::boolean THEN EXCLUDED.in_pipeline ELSE candidate_field_settings.in_pipeline END,
+           label=CASE WHEN $4::boolean THEN EXCLUDED.label ELSE candidate_field_settings.label END,
+           visible=CASE WHEN $6::boolean THEN EXCLUDED.visible ELSE candidate_field_settings.visible END,
+           required=CASE WHEN $8::boolean THEN EXCLUDED.required WHEN $6::boolean AND NOT EXCLUDED.visible THEN false ELSE candidate_field_settings.required END,
+           position=CASE WHEN $11::boolean THEN EXCLUDED.position ELSE candidate_field_settings.position END, updated_by=EXCLUDED.updated_by`,
+        [a.tenantId, key, b.label ?? null, 'label' in b, b.visible ?? null, 'visible' in b, b.required ?? null, 'required' in b, b.position ?? null, a.userId, 'position' in b, b.inTable ?? null, 'inTable' in b, b.inPipeline ?? null, 'inPipeline' in b]);
+      await this.audit.record(c, a, 'candidate_field.update', 'candidate_field_settings', null, before ? { key, label: before.label, visible: before.visible, required: before.required, position: before.position, inTable: before.in_table, inPipeline: before.in_pipeline } : { key, builtInDefault: true }, { key, ...b });
+      return this.loadFields(c, a);
+    });
+  }
+  /** Fields the company has marked required must be filled when a candidate is added by hand. */
+  private async assertRequired(c: PoolClient, a: RequestAuth, b: Record<string, unknown>): Promise<void> {
+    const required = (await c.query<{ field_key: string; label: string | null }>(
+      'SELECT field_key, label FROM candidate_field_settings WHERE tenant_id=$1 AND required AND visible', [a.tenantId])).rows;
+    for (const r of required) {
+      const f = CANDIDATE_FIELDS.find((x) => x.key === r.field_key);
+      if (!f) continue;
+      const v = b[f.key];
+      // Salary can only be asked of people allowed to enter it.
+      if ((f.key === 'currentCtc' || f.key === 'expectedCtc') && !hasPermission(a, 'candidate.read_salary')) continue;
+      if (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0) || (f.key === 'callStatus' && v === 'not_called')) throw invalid(f.key, `${r.label ?? f.label} is required`);
+    }
+  }
+  /** Custom values sent with a new candidate, checked against the company's definitions. Empty answers are left out. */
+  private async checkCustom(c: PoolClient, a: RequestAuth, values: Record<string, unknown>): Promise<Array<{ definitionId: string; value: unknown }>> {
+    const defs = (await c.query<{ id: string; internal_key: string; label: string; value_type: CustomValueType; options: string[]; required: boolean; active: boolean; editable_permission: string | null }>(
+      `SELECT id, internal_key, label, value_type, options, required, active, editable_permission FROM custom_field_definitions WHERE tenant_id=$1 AND entity_type='candidate'`, [a.tenantId])).rows;
+    const hidden = new Set((await c.query<{ field_key: string }>(`SELECT field_key FROM candidate_field_settings WHERE tenant_id=$1 AND NOT visible`, [a.tenantId])).rows.map((r) => r.field_key));
+    const byKey = new Map(defs.map((d) => [d.internal_key, d]));
+    const out: Array<{ definitionId: string; value: unknown }> = [];
+    for (const [k, raw] of Object.entries(values)) {
+      const d = byKey.get(k);
+      if (!d) throw invalid(`custom.${k}`, `unknown field "${k}"`);
+      if (!d.active) throw invalid(`custom.${k}`, `${d.label} is no longer in use`);
+      if (d.editable_permission && !hasPermission(a, d.editable_permission as never)) throw forbidden(`You cannot fill in ${d.label}`);
+      if (raw === null || raw === '' || (Array.isArray(raw) && raw.length === 0)) continue;
+      // A browser form sends a single choice of a multi-select as text.
+      out.push({ definitionId: d.id, value: checkCustomValue(d, d.value_type === 'multi_select' && typeof raw === 'string' ? [raw] : raw) });
+    }
+    const given = new Set(out.map((o) => o.definitionId));
+    for (const d of defs) {
+      if (d.active && d.required && !hidden.has(`cf:${d.internal_key}`) && !given.has(d.id) && (!d.editable_permission || hasPermission(a, d.editable_permission as never))) throw invalid(`custom.${d.internal_key}`, `${d.label} is required`);
+    }
+    return out;
+  }
+
+  /** The clients and job descriptions this recruiter used most recently, so the entry form can offer them first. */
+  async suggestions(a: RequestAuth): Promise<CandidateSuggestions> {
+    return this.db.run(ctxOf(a), async (c) => {
+      const clients = (await c.query<{ id: string; name: string; uses: number }>(
+        `SELECT cl.id, cl.name, x.uses FROM (
+           SELECT COALESCE(k.client_id, j.client_id) AS client_id, count(*)::int AS uses, max(k.created_at) AS last_used
+             FROM candidates k LEFT JOIN job_requirements j ON j.tenant_id=k.tenant_id AND j.id=k.job_requirement_id
+            WHERE k.tenant_id=$1 AND k.created_by=$2 AND k.created_at > now() - interval '60 days' AND COALESCE(k.client_id, j.client_id) IS NOT NULL
+            GROUP BY 1) x JOIN clients cl ON cl.tenant_id=$1 AND cl.id=x.client_id AND cl.status='active'
+          ORDER BY x.last_used DESC LIMIT 5`, [a.tenantId, a.userId])).rows;
+      const jobs = (await c.query<{ id: string; title: string; code: string; client_id: string | null; uses: number }>(
+        `SELECT j.id, j.title, j.code, j.client_id, x.uses FROM (
+           SELECT job_requirement_id, count(*)::int AS uses, max(created_at) AS last_used FROM candidates
+            WHERE tenant_id=$1 AND created_by=$2 AND created_at > now() - interval '60 days' AND job_requirement_id IS NOT NULL GROUP BY 1) x
+           JOIN job_requirements j ON j.tenant_id=$1 AND j.id=x.job_requirement_id AND j.status='open'
+          ORDER BY x.last_used DESC LIMIT 5`, [a.tenantId, a.userId])).rows;
+      return { clients, jobs: jobs.map((j) => ({ id: j.id, title: j.title, code: j.code, clientId: j.client_id, uses: j.uses })) };
     });
   }
 
@@ -242,6 +399,13 @@ export class RecruitmentService {
       if (cur.converted_employee_id) throw new ApiError('invalid_state', 409, 'This candidate has joined and is now an employee');
       if (cur.version !== version) throw new ApiError('version_conflict', 409, 'This record was changed by someone else; reload and try again');
       await this.assertRefs(c, a, b);
+      // A field the company requires cannot be emptied by an edit either.
+      for (const r of (await c.query<{ field_key: string; label: string | null }>('SELECT field_key, label FROM candidate_field_settings WHERE tenant_id=$1 AND required AND visible', [a.tenantId])).rows) {
+        const f = CANDIDATE_FIELDS.find((x) => x.key === r.field_key);
+        if (!f || !(f.key in b)) continue;
+        const v = (b as Record<string, unknown>)[f.key];
+        if (v === null || v === '' || (Array.isArray(v) && v.length === 0)) throw invalid(f.key, `${r.label ?? f.label} is required`);
+      }
       const email = 'email' in b ? (b.email ?? null) : (cur.email_normalized as string | null);
       const phone = 'phone' in b ? (b.phone ? normalisePhone(b.phone) : null) : (cur.phone_normalized as string | null);
       if (phone !== null && !/^\+?[0-9]{6,15}$/.test(phone)) throw invalid('phone', 'expected a phone number');
@@ -253,7 +417,7 @@ export class RecruitmentService {
       const COL: Record<string, string> = {
         firstName: 'first_name', lastName: 'last_name', city: 'city', source: 'source', clientId: 'client_id', jobRequirementId: 'job_requirement_id', roleTitle: 'role_title',
         recruiterUserId: 'recruiter_user_id', totalExperienceMonths: 'total_experience_months', relevantExperienceMonths: 'relevant_experience_months',
-        noticePeriodDays: 'notice_period_days', availableFrom: 'available_from', nextFollowUpAt: 'next_follow_up_at', tags: 'tags',
+        noticePeriodDays: 'notice_period_days', availableFrom: 'available_from', nextFollowUpAt: 'next_follow_up_at', tags: 'tags', skills: 'skills', qualification: 'qualification',
       };
       const sets: string[] = ['email_normalized=$3', 'phone_normalized=$4']; const params: unknown[] = [a.tenantId, id, email, phone];
       for (const [k, v] of Object.entries(b)) {
@@ -310,8 +474,15 @@ export class RecruitmentService {
         [a.tenantId, id, b.stage, closing ? b.reason : null, closing]);       // the DB trigger validates the transition and writes the history row
       if (b.stage === 'joined' && cur.job_requirement_id) await this.fillIfComplete(c, a, cur.job_requirement_id as string);
       await this.audit.record(c, a, 'candidate.stage_change', 'candidates', id, { stage: from }, { stage: b.stage }, b.reason);
+      if (b.stage === 'joined') await this.policyIncentive(c, a, id, await tenantToday(c, a.tenantId), false);
       return this.candView(a, await this.load(c, a, id));
     });
+  }
+
+  /** The company's incentive policy, applied once when a candidate joins. */
+  private async policyIncentive(c: PoolClient, a: RequestAuth, candidateId: string, joinedOn: string, inHouse: boolean): Promise<void> {
+    const earningId = await recordPolicyIncentive(c, { tenantId: a.tenantId, actorUserId: a.userId, candidateId, joinedOn, inHouse });
+    if (earningId) await this.audit.record(c, a, 'recruiter.earning_record', 'recruiter_earnings', earningId, null, { candidateId, kind: 'incentive', source: 'policy', status: 'pending' });
   }
 
   /** A requirement whose every opening has a joined candidate is filled. */
@@ -335,8 +506,8 @@ export class RecruitmentService {
       if (b.callStatus === 'not_called') throw invalid('callStatus', 'choose how the call went');
       await c.query(`UPDATE candidates SET call_status=$3, last_called_at=now(), last_called_by=$4 WHERE tenant_id=$1 AND id=$2`, [a.tenantId, id, b.callStatus, a.userId]);
       const label = b.callStatus.replace(/_/g, ' ');
-      await c.query(`INSERT INTO candidate_activities (tenant_id, candidate_id, activity_type, body, created_by) VALUES ($1,$2,'call',$3,$4)`,
-        [a.tenantId, id, b.note ? `Call: ${label}. ${b.note}` : `Call: ${label}`, a.userId]);
+      await c.query(`INSERT INTO candidate_activities (tenant_id, candidate_id, activity_type, body, call_status, created_by) VALUES ($1,$2,'call',$3,$4,$5)`,
+        [a.tenantId, id, b.note ? `Call: ${label}. ${b.note}` : `Call: ${label}`, b.callStatus, a.userId]);
       if (b.callBackAt) {
         await c.query(`INSERT INTO candidate_activities (tenant_id, candidate_id, activity_type, body, due_at, created_by) VALUES ($1,$2,'follow_up','Call back',$3,$4)`,
           [a.tenantId, id, b.callBackAt, a.userId]);
@@ -416,6 +587,7 @@ export class RecruitmentService {
       await c.query(`UPDATE candidates SET current_stage='joined', converted_employee_id=$3, next_follow_up_at=NULL WHERE tenant_id=$1 AND id=$2`, [a.tenantId, id, emp.id]);
       if (cand.job_requirement_id) await this.fillIfComplete(c, a, cand.job_requirement_id as string, today);
       await this.audit.record(c, a, 'candidate.convert', 'candidates', id, { stage: 'selected_offer' }, { stage: 'joined', employeeId: emp.id, employeeNumber: number });
+      await this.policyIncentive(c, a, id, b.joinedAt, true);
       return { candidate: this.candView(a, await this.load(c, a, id)), employeeId: emp.id, employeeNumber: number };
     });
   }

@@ -40,10 +40,10 @@ export function Page({ title, sub, actions, sp, children, back, lead }: {
   );
 }
 
-export function Tabs({ base, current, items }: { base: string; current: string; items: Array<[key: string, label: string]> }) {
+export function Tabs({ base, current, items, param = 'tab' }: { base: string; current: string; items: Array<[key: string, label: string]>; param?: string }) {
   return (
     <nav className="tabs" aria-label="Sections">
-      {items.map(([k, l]) => <Link key={k} href={`${base}${base.includes('?') ? '&' : '?'}tab=${k}`} aria-current={k === current ? 'page' : undefined}>{l}</Link>)}
+      {items.map(([k, l]) => <Link key={k} href={`${base}${base.includes('?') ? '&' : '?'}${param}=${k}`} aria-current={k === current ? 'page' : undefined}>{l}</Link>)}
     </nav>
   );
 }
@@ -141,10 +141,14 @@ export function inr(v: string | number | null | undefined): string {
 }
 
 /** Data table. A column with an empty heading is the row's actions column (right-aligned, compact buttons). */
-export function Table<T>({ rows, cols, empty, caption, foot }: { rows: T[]; cols: Array<{ h: string; c: (r: T) => ReactNode; right?: boolean }>; empty?: ReactNode; caption?: string; foot?: ReactNode }) {
+export function Table<T>({ rows, cols, empty, caption, foot, sticky }: {
+  rows: T[]; cols: Array<{ h: string; c: (r: T) => ReactNode; right?: boolean }>; empty?: ReactNode; caption?: string; foot?: ReactNode;
+  /** A long list: the table scrolls inside its card and the column headings stay in view. */
+  sticky?: boolean;
+}) {
   const cls = (c: { h: string; right?: boolean }) => (c.h === '' ? 'cell-actions' : c.right ? 'num' : undefined);
   return (
-    <div className="scroll">
+    <div className={sticky ? 'scroll sticky' : 'scroll'}>
       <table>
         {caption && <caption className="sr">{caption}</caption>}
         <thead><tr>{cols.map((c, i) => <th key={c.h || `a${i}`} className={c.right ? 'num' : undefined} scope="col">{c.h || <span className="sr">Actions</span>}</th>)}</tr></thead>

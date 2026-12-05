@@ -25,9 +25,11 @@ export default async function JobPage({ params, searchParams }: PageProps<{ id: 
         <KV items={[
           ['Client', client?.name ?? 'In-house'], ['Location', j.location ?? '—'], ['Openings', `${j.filled} of ${j.openings} filled`],
           ['Experience', j.experienceMinMonths === null && j.experienceMaxMonths === null ? '—' : `${months(j.experienceMinMonths)} to ${months(j.experienceMaxMonths)}`],
-          ['Budget', j.budget ?? '—'], ['Owner', recruiters?.find((r) => r.userId === j.ownerUserId)?.name ?? '—'], ['Opened', fmtDate(j.openedAt)], ...(j.closedAt ? [['Closed', fmtDate(j.closedAt)] as [string, string]] : []),
+          ['Salary / budget', j.budget ?? '—'], ['Qualification', j.qualification ?? '—'], ['Status', STATUS_LABEL[j.status] ?? humanize(j.status)], ['Owner', recruiters?.find((r) => r.userId === j.ownerUserId)?.name ?? '—'], ['Opened', fmtDate(j.openedAt)], ...(j.closedAt ? [['Closed', fmtDate(j.closedAt)] as [string, string]] : []),
         ]} />
-        {j.skills.length > 0 && <div className="chips skills">{j.skills.map((s) => <Pill key={s} tag>{s}</Pill>)}</div>}
+      </Card>
+      <Card title="Key skills">
+        {j.skills.length > 0 ? <div className="chips skills">{j.skills.map((s) => <Pill key={s} tag>{s}</Pill>)}</div> : <p className="muted" style={{ margin: 0 }}>No skills listed yet.</p>}
       </Card>
       <Card title="Job description" wide>
         {j.description ? <p className="jd-body">{j.description}</p> : <Empty icon="edit" title="No description yet">{manage ? 'Add one with “Edit job description” below.' : 'Ask your recruitment lead to add one.'}</Empty>}
@@ -52,7 +54,7 @@ export default async function JobPage({ params, searchParams }: PageProps<{ id: 
               { name: 'n:openings', label: 'Openings', kind: 'number', value: j.openings, min: Math.max(1, j.filled), required: true },
               { name: 'n:experienceMinMonths', label: 'Minimum experience (months)', kind: 'number', value: j.experienceMinMonths, min: 0 },
               { name: 'n:experienceMaxMonths', label: 'Maximum experience (months)', kind: 'number', value: j.experienceMaxMonths, min: 0 },
-              { name: 'z:budget', label: 'Budget', value: j.budget ?? '' }, { name: 'l:skills', label: 'Key skills', value: j.skills.join(', '), hint: 'Separate with commas.' },
+              { name: 'z:budget', label: 'Budget', value: j.budget ?? '' }, { name: 'z:qualification', label: 'Qualification', value: j.qualification ?? '', placeholder: 'For example: B.Tech or MCA' }, { name: 'l:skills', label: 'Key skills', value: j.skills.join(', '), hint: 'Separate with commas.' },
               { name: 'z:description', label: 'Job description', kind: 'textarea', value: j.description ?? '' },
             ]} />
           </Details>

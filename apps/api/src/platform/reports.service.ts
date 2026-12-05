@@ -172,6 +172,25 @@ const DEFS: Record<ReportKey, Def> = {
         col('submissions', 'Submitted to clients'), col('closures', 'Closures'), col('target', 'Target')], rows };
     },
   },
+  asset_register: {
+    title: 'Asset register', needs: ['report.read', 'asset.manage'],
+    async run(c, a, f) {
+      const params: unknown[] = [a.tenantId]; let w = scoped(a, f, 'e', params);
+      // "status" here is where the asset stands: awaiting_acknowledgement, with_employee or returned.
+      const stands = `CASE WHEN x.returned_on IS NOT NULL THEN 'returned' WHEN x.acknowledged_at IS NULL THEN 'awaiting_acknowledgement' ELSE 'with_employee' END`;
+      if (f.status) { params.push(f.status); w += ` AND ${stands}=$${params.length}`; }
+      const rows = (await c.query(
+        `SELECT e.employee_number AS "employeeNumber", trim(e.first_name || ' ' || COALESCE(e.last_name,'')) AS employee, b.name AS branch, e.employment_status AS "employeeStatus",
+                x.asset_type AS "assetType", x.quantity, x.description, x.serial_number AS "serialNumber", x.asset_tag AS "assetTag", x.imei, x.imei2, x.sim_number AS "simNumber", x.sim_carrier AS "simCarrier", x.iccid,
+                x.accessories, to_char(x.issued_on,'YYYY-MM-DD') AS "issuedOn", x.condition_on_issue AS "conditionOnIssue", ${stands} AS status,
+                to_char(x.returned_on,'YYYY-MM-DD') AS "returnedOn", x.condition_on_return AS "conditionOnReturn"
+           FROM employee_assets x JOIN employees e ON e.tenant_id=x.tenant_id AND e.id=x.employee_id LEFT JOIN branches b ON b.tenant_id=e.tenant_id AND b.id=e.branch_id
+          WHERE x.tenant_id=$1 ${w} ORDER BY (x.returned_on IS NOT NULL), e.employee_number, x.issued_on DESC LIMIT ${ROW_CAP + 1}`, params)).rows;
+      return { columns: [col('employeeNumber', 'Employee no.'), col('employee', 'Employee'), col('branch', 'Branch'), col('employeeStatus', 'Employee status'), col('assetType', 'Asset'), col('quantity', 'How many'),
+        col('description', 'Brand and model'), col('serialNumber', 'Serial number'), col('assetTag', 'Asset tag'), col('imei', 'IMEI'), col('imei2', 'IMEI 2'), col('simNumber', 'SIM number'), col('simCarrier', 'Carrier'), col('iccid', 'ICCID'),
+        col('accessories', 'Accessories'), col('issuedOn', 'Issued'), col('conditionOnIssue', 'Condition when issued'), col('status', 'Where it stands'), col('returnedOn', 'Returned'), col('conditionOnReturn', 'Condition when returned')], rows };
+    },
+  },
 };
 
 const exportView = (r: Record<string, unknown>): ExportView => ({

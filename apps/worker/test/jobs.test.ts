@@ -121,7 +121,7 @@ describe('invitation.email', () => {
 describe('scheduler & leave jobs', () => {
   it('enqueues one accrual job per active tenant per local day, no matter how often it runs', async () => {
     const a = await scheduleDailyJobs(w.system); const b = await scheduleDailyJobs(w.system);
-    expect(a.accrual).toBeGreaterThan(0); expect(b).toEqual({ accrual: 0, expiry: 0 });
+    expect(a.accrual).toBeGreaterThan(0); expect(b).toEqual({ accrual: 0, expiry: 0, incentives: 0 });
     const jobs = await outbox('leave.accrue');
     expect(jobs).toHaveLength(1); expect(jobs[0].payload.asOf).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     await drain();

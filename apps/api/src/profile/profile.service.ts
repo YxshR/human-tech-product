@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  BankView, EmergencyContactView, IDENTIFIER_PATTERNS, IdentifierType, IdentifierView, PersonalView, ProfileChangeView, createBank, createEmergencyContact, identifierType, normaliseIdentifier,
+  BankView, PendingBankView, EmergencyContactView, IDENTIFIER_PATTERNS, IdentifierType, IdentifierView, PersonalView, ProfileChangeView, createBank, createEmergencyContact, identifierType, normaliseIdentifier,
   requestProfileChange, reviewBank, reviewProfileChange, setIdentifier, updatePersonal,
 } from '@convoy/contracts';
 import { authorizeOnEmployee } from '@convoy/authz';
@@ -136,10 +136,11 @@ export class ProfileService {
       id: r.id as string, accountHolderName: r.account_holder_name as string, bankName: (r.bank_name as string | null) ?? null, accountNumberMasked: maskLast(r.account_number_last4 as string | null),
       ifsc: r.ifsc_ciphertext ? this.crypto.decrypt(r.ifsc_ciphertext as Buffer, `${aad}:ifsc`) : null, status: r.status as string, effectiveFrom: r.effective_from as string,
       effectiveTo: (r.effective_to as string | null) ?? null, createdBy: (r.created_by as string | null) ?? null, verifiedBy: (r.verified_by as string | null) ?? null,
+      contactPhone: (r.contact_phone as string | null) ?? null,
     };
   }
   private static readonly BANK = `SELECT id, account_holder_name, bank_name, account_number_last4, ifsc_ciphertext, status, to_char(effective_from,'YYYY-MM-DD') AS effective_from,
-      to_char(effective_to,'YYYY-MM-DD') AS effective_to, created_by, verified_by FROM employee_bank_details`;
+      to_char(effective_to,'YYYY-MM-DD') AS effective_to, created_by, verified_by, contact_phone FROM employee_bank_details`;
 
   async listBank(a: RequestAuth, employeeId: string): Promise<BankView[]> {
     return this.db.run(ctxOf(a), async (c) => {
@@ -164,11 +165,27 @@ export class ProfileService {
       }
       const aad = `${a.tenantId}:bank:${employeeId}`;
       const r = (await c.query(
-        `INSERT INTO employee_bank_details (tenant_id, employee_id, account_holder_name, account_number_ciphertext, account_number_last4, bank_name, ifsc_ciphertext, effective_from, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, account_holder_name, bank_name, account_number_last4, ifsc_ciphertext, status, to_char(effective_from,'YYYY-MM-DD') AS effective_from, to_char(effective_to,'YYYY-MM-DD') AS effective_to, created_by, verified_by`,
-        [a.tenantId, employeeId, b.accountHolderName, this.crypto.encrypt(b.accountNumber, `${aad}:account`), b.accountNumber.slice(-4), b.bankName ?? null, this.crypto.encrypt(b.ifsc, `${aad}:ifsc`), b.effectiveFrom, a.userId])).rows[0]!;
+        `INSERT INTO employee_bank_details (tenant_id, employee_id, account_holder_name, account_number_ciphertext, account_number_last4, bank_name, ifsc_ciphertext, effective_from, created_by, contact_phone)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, contact_phone, account_holder_name, bank_name, account_number_last4, ifsc_ciphertext, status, to_char(effective_from,'YYYY-MM-DD') AS effective_from, to_char(effective_to,'YYYY-MM-DD') AS effective_to, created_by, verified_by`,
+        [a.tenantId, employeeId, b.accountHolderName, this.crypto.encrypt(b.accountNumber, `${aad}:account`), b.accountNumber.slice(-4), b.bankName ?? null, this.crypto.encrypt(b.ifsc, `${aad}:ifsc`), b.effectiveFrom, a.userId, b.contactPhone ?? null])).rows[0]!;
       await this.audit.record(c, a, 'employee.bank_propose', 'employees', employeeId, null, { bankDetailId: r.id, last4: b.accountNumber.slice(-4), effectiveFrom: b.effectiveFrom });
       return this.bankView(r, aad);
+    });
+  }
+  /** Every bank account waiting for verification that the caller may review, oldest first. Only the last four digits leave the database. */
+  async pendingBankQueue(a: RequestAuth): Promise<PendingBankView[]> {
+    return this.db.run(ctxOf(a), async (c) => {
+      const params: unknown[] = [a.tenantId]; let scope = '';
+      if (a.branchScope.mode === 'listed') { params.push([...a.branchScope.branchIds]); scope = ` AND e.branch_id = ANY($${params.length}::uuid[])`; }
+      return (await c.query(
+        `SELECT d.id, d.employee_id, e.employee_number, trim(e.first_name || ' ' || COALESCE(e.last_name,'')) AS name, b.name AS branch, d.account_holder_name, d.bank_name, d.account_number_last4,
+                to_char(d.effective_from,'YYYY-MM-DD') AS effective_from, d.created_at, d.created_by
+           FROM employee_bank_details d JOIN employees e ON e.tenant_id=d.tenant_id AND e.id=d.employee_id LEFT JOIN branches b ON b.tenant_id=e.tenant_id AND b.id=e.branch_id
+          WHERE d.tenant_id=$1 AND d.status='pending_verification'${scope} ORDER BY d.created_at LIMIT 200`, params)).rows.map((r) => ({
+        id: r.id as string, employeeId: r.employee_id as string, employeeNumber: r.employee_number as string, employeeName: r.name as string, branch: (r.branch as string | null) ?? null,
+        accountHolderName: r.account_holder_name as string, bankName: (r.bank_name as string | null) ?? null, accountNumberMasked: maskLast(r.account_number_last4 as string | null),
+        effectiveFrom: r.effective_from as string, submittedAt: (r.created_at as Date).toISOString(), enteredByYou: r.created_by === a.userId,
+      }));
     });
   }
   private async pendingBank(c: import('pg').PoolClient, a: RequestAuth, bankId: string): Promise<{ employee_id: string; created_by: string | null; effective_from: string }> {

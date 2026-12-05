@@ -4,7 +4,7 @@ import {
   type BankView, type BranchView, type InvitationView, type RoleView, type DocumentView, type EmergencyContactView, type EmployeeView, type ExitView, type IdentifierView, type OrgItemView, type PersonalView, type TaskView,
 } from '@convoy/contracts';
 import { uploadDocument } from '@/lib/actions';
-import { can, load, loadOr404, options, type PageProps } from '@/lib/data';
+import { can, load, loadOr404, loadPaged, options, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Callout, Card, Details, Empty, Fields, KV, Page, Pill, Table, Tabs, dash, fmtDate, fmtDateTime, humanize, type FieldSpec, NoAccess } from '@/components/ui';
 import { SubmitButton } from '@/components/submit-button';
 import { LoginCodePanel } from '@/components/login-code';
@@ -51,11 +51,16 @@ async function Overview({ e, back }: { e: EmployeeView; back: string }) {
   const fullName = `${e.firstName} ${e.lastName ?? ''}`.trim();
   const appUrl = process.env.APP_URL ?? '';
   const branches = (await load<BranchView[]>('/branches')) ?? []; const departments = (await load<OrgItemView[]>('/org/departments')) ?? []; const designations = (await load<OrgItemView[]>('/org/designations')) ?? [];
+  // Everyone who could be the manager: up to 300 people, the employee themselves left out.
+  const people: EmployeeView[] = []; let cursor: string | undefined;
+  for (let i = 0; i < 3; i++) { const page = await loadPaged<EmployeeView>('/employees', { limit: '100', cursor }); people.push(...(page?.rows ?? [])); if (!page?.next) break; cursor = page.next; }
+  const managers = people.filter((x) => x.id !== e.id && x.employmentStatus !== 'exited' && x.employmentStatus !== 'archived').map((x) => [x.id, `${x.firstName} ${x.lastName ?? ''}`.trim() + ` (${x.employeeNumber})`] as [string, string]);
   const fields: FieldSpec[] = [
     { name: 's:firstName', label: 'First name', value: e.firstName, required: true }, { name: 's:lastName', label: 'Last name', value: e.lastName ?? '' }, { name: 's:workEmail', label: 'Work email', kind: 'email', value: e.workEmail ?? '' }, { name: 's:officePhone', label: 'Office number', kind: 'tel', value: e.officePhone ?? '', hint: 'Digits only, optional leading +' },
     { name: 's:branchId', label: 'Branch', kind: 'select', required: true, value: e.branchId, options: options(branches, (b) => b.id, (b) => b.name) },
-    { name: 's:departmentId', label: 'Department', kind: 'select', value: e.departmentId, options: options(departments.filter((d) => d.status === 'active'), (d) => d.id, (d) => d.name) },
+    { name: 's:departmentId', label: 'Team (department)', kind: 'select', value: e.departmentId, options: options(departments.filter((d) => d.status === 'active'), (d) => d.id, (d) => d.name) },
     { name: 's:designationId', label: 'Designation', kind: 'select', value: e.designationId ?? undefined, options: options(designations.filter((d) => d.status === 'active'), (d) => d.id, (d) => d.name) },
+    { name: 's:managerId', label: 'Reports to', kind: 'select', value: e.managerId ?? undefined, options: managers, hint: 'Their reporting manager. Shown on their profile and used for approvals.' },
     { name: 's:employmentType', label: 'Employment type', kind: 'select', required: true, value: e.employmentType, options: EMPLOYMENT_TYPES.map((t) => [t, humanize(t)]) },
     { name: 'd:joinedAt', label: 'Joining date', kind: 'date', value: e.joinedAt },
   ];
@@ -188,7 +193,7 @@ async function IdsBank({ id, back }: { id: string; back: string }) {
       <Card title="Bank accounts" desc="Salary is paid only to a verified account. The person who adds an account cannot be the one who verifies it." wide>
         {bank === null ? <NoAccess what="bank details" /> : (
           <Table rows={bank} cols={[
-            { h: 'Holder', c: (b) => b.accountHolderName }, { h: 'Account', c: (b) => `${b.accountNumberMasked}${b.bankName ? ` · ${b.bankName}` : ''}` }, { h: 'IFSC', c: (b) => dash(b.ifsc) }, { h: 'From', c: (b) => fmtDate(b.effectiveFrom) },
+            { h: 'Holder', c: (b) => b.accountHolderName }, { h: 'Account', c: (b) => `${b.accountNumberMasked}${b.bankName ? ` · ${b.bankName}` : ''}` }, { h: 'IFSC', c: (b) => dash(b.ifsc) }, { h: 'Contact', c: (b) => dash(b.contactPhone) }, { h: 'From', c: (b) => fmtDate(b.effectiveFrom) },
             { h: 'Status', c: (b) => <Pill>{b.status === 'pending_verification' ? 'Waiting for verification' : b.status}</Pill> },
             { h: '', c: (b) => b.status === 'pending_verification' && (
               <>
@@ -202,7 +207,7 @@ async function IdsBank({ id, back }: { id: string; back: string }) {
           <Details summary="Add a bank account">
             <ActionForm path={`/employees/${id}/bank`} back={back} ok="Bank account submitted for verification" button="Submit" fields={[
               { name: 's:accountHolderName', label: 'Account holder', required: true }, { name: 's:accountNumber', label: 'Account number', required: true, hint: '9 to 18 digits' }, { name: 's:ifsc', label: 'IFSC', required: true, hint: 'e.g. HDFC0001234' },
-              { name: 's:bankName', label: 'Bank name' }, { name: 'd:effectiveFrom', label: 'Effective from', kind: 'date', required: true },
+              { name: 's:bankName', label: 'Bank name' }, { name: 's:contactPhone', label: 'Contact number', kind: 'tel', hint: 'The mobile number registered with the bank.' }, { name: 'd:effectiveFrom', label: 'Effective from', kind: 'date', required: true },
             ]} />
           </Details>
         )}

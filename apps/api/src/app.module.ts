@@ -36,6 +36,7 @@ import { BackgroundController } from './profile/background.controller';
 import { BackgroundService } from './profile/background.service';
 import { AuditViewerService } from './platform/audit-viewer.service';
 import { NotificationsService } from './platform/notifications.service';
+import { NotificationAdminService } from './platform/notification-admin.service';
 import { PlatformController } from './platform/platform.controller';
 import { ImportsController } from './platform/imports.controller';
 import { ImportsService } from './platform/imports.service';
@@ -81,6 +82,7 @@ export class AppModule {
         RecruiterService,
         BackgroundService,
         NotificationsService,
+        NotificationAdminService,
         AuditViewerService,
         ReportsService,
         ImportsService,

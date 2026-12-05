@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, type IconName } from './icons';
-import type { NavGroup, QuickAction } from '@/lib/nav-items';
+import { flatItems, type NavGroup, type QuickAction } from '@/lib/nav-items';
 
 interface Entry { key: string; group: string; label: string; hint?: string; icon: IconName; href: string }
 interface Found { employees: Array<{ id: string; name: string; number: string; status: string }>; candidates: Array<{ id: string; name: string; code: string; stage: string }> }
@@ -34,7 +34,7 @@ export function CommandPalette({ open, onClose, groups, actions }: { open: boole
 
   const entries = useMemo<Entry[]>(() => {
     const term = q.trim().toLowerCase();
-    const pages: Entry[] = groups.flatMap((g) => g.items.map((i) => ({ key: `p:${i.href}`, group: 'Go to', label: i.label, hint: i.hint ?? g.title, icon: i.icon, href: i.href })));
+    const pages: Entry[] = flatItems(groups).map(({ group, item: i, parent }) => ({ key: `p:${i.href}`, group: 'Go to', label: i.label, hint: i.hint ?? parent?.label ?? group, icon: i.icon, href: i.href }));
     const acts: Entry[] = actions.map((a) => ({ key: `a:${a.href}`, group: 'Quick actions', label: a.label, icon: a.icon, href: a.href }));
     const match = (e: Entry) => !term || `${e.label} ${e.hint ?? ''}`.toLowerCase().includes(term);
     const people: Entry[] = (found?.employees ?? []).map((e) => ({ key: `e:${e.id}`, group: 'Employees', label: e.name, hint: `${e.number} · ${e.status.replace(/_/g, ' ')}`, icon: 'user', href: `/employees/${e.id}` }));

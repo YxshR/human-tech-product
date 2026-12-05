@@ -108,7 +108,14 @@ describe('bank details (encrypted, maker-checker)', () => {
     expect((await fin('post', `/bank-details/${ids.bank1}/verify`, {})).status).toBe(403);
     const both = await call('post', 'ex-both', X, `/employees/${e2}/bank`, body({ accountNumber: '999988887777' }));
     expect((await call('post', 'ex-both', X, `/bank-details/${both.body.data.id}/verify`, {})).body.error.code).toBe('maker_checker_violation');
+    // The verifier's queue lists what is waiting, masked; the person who entered an account is told they cannot verify it.
+    expect((await fin('get', '/bank-details/pending')).status).toBe(403);
+    const queue = (await appr('get', '/bank-details/pending')).body.data as Array<{ id: string; employeeId: string; accountNumberMasked: string; enteredByYou: boolean }>;
+    expect(queue.find((b) => b.id === ids.bank1)).toMatchObject({ employeeId: e1, accountNumberMasked: '••••••9012', enteredByYou: false });
+    expect(JSON.stringify(queue)).not.toContain('123456789012');
+    expect(((await call('get', 'ex-both', X, '/bank-details/pending')).body.data as Array<{ id: string; enteredByYou: boolean }>).find((b) => b.id === both.body.data.id)).toMatchObject({ enteredByYou: true });
     expect((await appr('post', `/bank-details/${ids.bank1}/verify`, { comment: 'checked cancelled cheque' })).body.data).toMatchObject({ status: 'verified' });
+    expect(((await appr('get', '/bank-details/pending')).body.data as Array<{ id: string }>).some((b) => b.id === ids.bank1)).toBe(false);
     expect((await appr('post', `/bank-details/${ids.bank1}/verify`, {})).status).toBe(409);
   });
   it('who can see it', async () => {

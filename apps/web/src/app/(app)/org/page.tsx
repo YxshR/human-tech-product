@@ -3,11 +3,11 @@ import { can, load, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Card, Empty, Page, Pill, Table, Tabs, fmtDate, dash, NoAccess } from '@/components/ui';
 
 export const metadata = { title: 'Organisation' };
-const TABS: Array<[string, string]> = [['branches', 'Branches'], ['departments', 'Departments'], ['designations', 'Designations'], ['cost-centres', 'Cost centres'], ['holidays', 'Holidays']];
+const TABS: Array<[string, string]> = [['branches', 'Branches'], ['departments', 'Teams (departments)'], ['designations', 'Designations'], ['cost-centres', 'Cost centres'], ['holidays', 'Holidays']];
 
 const HELP: Record<string, string> = {
   branches: 'Branches are your offices or locations. Every employee belongs to one, and access can be limited by branch.',
-  departments: 'Departments group people by function, such as Sales or Finance. They are used in filters and reports.',
+  departments: 'A team is a department: a group of people by function, such as Sales, Finance or Recruitment. An employee’s team is shown on their profile, is used in filters and reports, and is who a message goes to when you send one to a team under Settings, Notifications.',
   designations: 'Designations are job titles, such as Accountant or Team lead.',
   'cost-centres': 'Cost centres let finance see which part of the business pays for a person.',
   holidays: 'Company holidays. They are not counted as leave days and show in attendance as a holiday.',

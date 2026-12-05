@@ -20,20 +20,21 @@ export const JD_ACTIVITY: Record<(typeof JOB_STATUSES)[number], 'active' | 'on_h
 const skills = z.array(z.string().trim().min(1).max(40)).max(30).transform((t) => [...new Set(t)]);
 const jdFields = {
   description: z.string().trim().min(1).max(20000), skills, experienceMinMonths: z.number().int().min(0).max(1200), experienceMaxMonths: z.number().int().min(0).max(1200),
-  budget: text(100),
+  budget: text(100), qualification: text(300),
 };
 const experienceInOrder = (v: { experienceMinMonths?: number | null; experienceMaxMonths?: number | null }) =>
   v.experienceMinMonths == null || v.experienceMaxMonths == null || v.experienceMaxMonths >= v.experienceMinMonths;
 export const createJob = z.object({
   code, title: text(150), clientId: uuid.optional(), location: text(100).optional(), openings: z.number().int().min(1).max(1000).default(1), ownerUserId: uuid.optional(),
   description: jdFields.description.optional(), skills: jdFields.skills.optional(), experienceMinMonths: jdFields.experienceMinMonths.optional(),
-  experienceMaxMonths: jdFields.experienceMaxMonths.optional(), budget: jdFields.budget.optional(),
+  experienceMaxMonths: jdFields.experienceMaxMonths.optional(), budget: jdFields.budget.optional(), qualification: jdFields.qualification.optional(),
 }).strict().refine(experienceInOrder, { message: 'maximum experience cannot be below the minimum', path: ['experienceMaxMonths'] });
 export const updateJob = z.object({
   title: text(150).optional(), location: text(100).nullable().optional(), openings: z.number().int().min(1).max(1000).optional(),
   ownerUserId: uuid.nullable().optional(), status: z.enum(JOB_STATUSES).optional(),
   description: jdFields.description.nullable().optional(), skills: jdFields.skills.optional(), experienceMinMonths: jdFields.experienceMinMonths.nullable().optional(),
   experienceMaxMonths: jdFields.experienceMaxMonths.nullable().optional(), budget: jdFields.budget.nullable().optional(),
+  qualification: jdFields.qualification.nullable().optional(),
 }).strict().refine((v) => Object.keys(v).length > 0, 'nothing to update').refine(experienceInOrder, { message: 'maximum experience cannot be below the minimum', path: ['experienceMaxMonths'] });
 
 // ---- daily calling --------------------------------------------------------------------------------------------------
@@ -58,8 +59,17 @@ const candidateFields = {
   recruiterUserId: uuid.nullable().optional(),
   totalExperienceMonths: months.optional(), relevantExperienceMonths: months.optional(), noticePeriodDays: z.number().int().min(0).max(365).optional(),
   availableFrom: isoDate.optional(), nextFollowUpAt: when.nullable().optional(), tags: tags.optional(),
+  skills: skills.optional(), qualification: text(150).optional(),
 };
-export const createCandidate = z.object({ ...candidateFields, currentCtc: money.optional(), expectedCtc: money.optional() }).strict()
+const customKey = z.string().regex(/^[a-z][a-z0-9_]{1,40}$/);
+/**
+ * A new row on the calling sheet. Besides the candidate's details it can carry how the first call went, a note about
+ * it and the company's custom fields, so one form saves everything.
+ */
+export const createCandidate = z.object({
+  ...candidateFields, currentCtc: money.optional(), expectedCtc: money.optional(),
+  callStatus: z.enum(CALL_STATUSES).optional(), note: z.string().trim().max(1000).optional(), custom: z.record(customKey, z.unknown()).optional(),
+}).strict()
   .refine((v) => v.email || v.phone, { message: 'an email or a phone number is required', path: ['email'] })
   .refine((v) => v.relevantExperienceMonths === undefined || v.totalExperienceMonths === undefined || v.relevantExperienceMonths <= v.totalExperienceMonths,
     { message: 'relevant experience cannot exceed total experience', path: ['relevantExperienceMonths'] });
@@ -82,6 +92,10 @@ export const candidateListQuery = z.object({
   pipeline: z.enum(['true']).optional(),
   /** Include custom-field values (the caller may see) for the extra columns of the calling sheet. */
   withCustom: z.enum(['true']).optional(),
+  /** Called (or, if never called, added) on these days, in the company's time zone. */
+  calledFrom: isoDate.optional(), calledTo: isoDate.optional(),
+  /** Follow-up due today, or already overdue. */
+  followUp: z.enum(['today', 'overdue']).optional(),
   cursor: z.string().max(512).optional(), limit: z.coerce.number().int().min(1).max(100).default(25),
 }).strict();
 
@@ -93,16 +107,54 @@ export type ClientView = { id: string; code: string; name: string; contact: Reco
 export type JobView = {
   id: string; code: string; title: string; clientId: string | null; location: string | null; openings: number; filled: number; status: string; ownerUserId: string | null; openedAt: string; closedAt: string | null;
   description: string | null; skills: string[]; experienceMinMonths: number | null; experienceMaxMonths: number | null; budget: string | null; activeCandidates: number;
+  qualification: string | null;
 };
 export type CandidateView = {
   id: string; candidateCode: string; firstName: string; lastName: string | null; email: string | null; phone: string | null; city: string | null; source: string | null;
   clientId: string | null; jobRequirementId: string | null; roleTitle: string | null; recruiterUserId: string | null;
   totalExperienceMonths: number | null; relevantExperienceMonths: number | null; noticePeriodDays: number | null; availableFrom: string | null;
   stage: CandidateStage; nextFollowUpAt: string | null; closureReason: string | null; tags: string[]; convertedEmployeeId: string | null; archived: boolean; version: number;
-  callStatus: CallStatus; lastCalledAt: string | null; updatedAt: string;
+  callStatus: CallStatus; lastCalledAt: string | null; updatedAt: string; createdAt: string;
+  skills: string[]; qualification: string | null;
   custom?: Record<string, unknown>;
   currentCtc?: string | null; expectedCtc?: string | null;
 };
+/** The clients and job descriptions the caller attached candidates to most recently, newest first: offered as defaults on the entry form. */
+export type CandidateSuggestions = { clients: Array<{ id: string; name: string; uses: number }>; jobs: Array<{ id: string; title: string; code: string; clientId: string | null; uses: number }> };
+
+// ---- the calling sheet's fields, as the company has shaped them ---------------------------------------------------------
+/** Built-in fields of the calling sheet, in their built-in order, with the label people see until the company renames it. */
+export const CANDIDATE_FIELDS = [
+  { key: 'firstName', label: 'First name', locked: true }, { key: 'lastName', label: 'Last name' }, { key: 'phone', label: 'Phone' }, { key: 'email', label: 'Email' },
+  { key: 'city', label: 'Location' }, { key: 'roleTitle', label: 'Profile / role' }, { key: 'skills', label: 'Skills' }, { key: 'qualification', label: 'Qualification' },
+  { key: 'totalExperienceMonths', label: 'Experience' }, { key: 'noticePeriodDays', label: 'Notice period' }, { key: 'currentCtc', label: 'Current CTC' }, { key: 'expectedCtc', label: 'Expected CTC' },
+  { key: 'clientId', label: 'Client' }, { key: 'jobRequirementId', label: 'Job description' }, { key: 'source', label: 'Source' },
+  { key: 'callStatus', label: 'Call status' }, { key: 'note', label: 'Notes' }, { key: 'nextFollowUpAt', label: 'Follow-up' },
+] as const satisfies ReadonlyArray<{ key: string; label: string; locked?: boolean }>;
+export type CandidateFieldKey = (typeof CANDIDATE_FIELDS)[number]['key'];
+export const setCandidateField = z.object({
+  /** Empty (null) goes back to the built-in label. A custom field is renamed on the custom field itself. */
+  label: text(60).nullable().optional(), visible: z.boolean().optional(), required: z.boolean().optional(), position: z.number().int().min(0).max(999).nullable().optional(),
+  /** A column of the Daily calling table by default, and of My candidates. */
+  inTable: z.boolean().optional(), inPipeline: z.boolean().optional(),
+}).strict().refine((v) => Object.keys(v).length > 0, 'nothing to update');
+export type CandidateFieldView = {
+  /** Stable: a built-in key such as "roleTitle", or "cf:<key>" for a custom field. Renaming the label never changes it. */
+  key: string; label: string; defaultLabel: string; custom: boolean;
+  /** For a custom field: what kind of answer it takes and its choices. */
+  valueType: string | null; options: string[];
+  visible: boolean; required: boolean; position: number; locked: boolean;
+  /** Shown as a column of the Daily calling table unless a person chose their own columns; and as a column of My candidates. */
+  inTable: boolean; inPipeline: boolean;
+  /** Fields with no place in a table (a note is kept on the candidate's timeline). */
+  column: boolean;
+};
+/** Columns each table starts with until the company chooses its own. */
+export const CALLING_TABLE_DEFAULT: readonly string[] = ['phone', 'roleTitle', 'totalExperienceMonths', 'noticePeriodDays', 'callStatus'];
+export const PIPELINE_TABLE_DEFAULT: readonly string[] = ['jobRequirementId', 'clientId', 'callStatus', 'nextFollowUpAt'];
+/** Fields that are part of the entry form only. */
+export const FORM_ONLY_FIELDS: readonly string[] = ['firstName', 'lastName', 'note'];
+
 export type StageHistoryView = { id: string; fromStage: string | null; toStage: string; reason: string | null; actorUserId: string | null; changedAt: string };
 export type ActivityView = { id: string; type: string; body: string; dueAt: string | null; completedAt: string | null; createdBy: string | null; createdAt: string };
 
@@ -138,6 +190,10 @@ export const performanceQuery = z.object({ period: z.enum(PERIODS).default('mont
 export type PlacementView = {
   candidateId: string; candidateCode: string; candidateName: string; roleTitle: string | null; jobRequirementId: string | null; jobTitle: string | null;
   clientName: string | null; recruiterUserId: string | null; joinedOn: string; convertedEmployeeId: string | null;
+  /** Always "joined" today; kept as a field so a later "left within the guarantee period" can be shown without a new column. */
+  finalStatus: string;
+  /** When an incentive for this placement becomes eligible, and where the recorded incentive (if any) stands. */
+  incentiveEligibleOn: string; incentiveStatus: EarningStatus | null;
 };
 export type PerformanceView = {
   userId: string; period: Period; from: string; to: string;
@@ -146,16 +202,66 @@ export type PerformanceView = {
   /** Submitted to the client or interviewing (right now). */ pendingSelection: number;
   target: number | null; achievementPercent: number | null;
   months: Array<{ month: string; target: number | null; closures: number }>;
+  /** Closures still needed to reach the target (never below zero). Null when no target is set. */
+  remaining: number | null;
+  /** Approved or paid in the period, by kind. Pending and eligible money is never counted here. */
   earnings: { incentive: string; bonus: string; reward: string; currency: string };
+  /** The same period by kind and by where each entry stands. Void entries are left out. */
+  earningsByStatus: Array<{ kind: EarningKind; pending: string; eligible: string; approved: string; paid: string }>;
 };
 export const setTarget = z.object({ userId: uuid, month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'expected YYYY-MM'), targetClosures: z.number().int().min(0).max(10000) }).strict();
 export type TargetView = { userId: string; month: string; targetClosures: number; setBy: string | null; updatedAt: string };
 export const EARNING_KINDS = ['incentive', 'bonus', 'reward'] as const;
+export type EarningKind = (typeof EARNING_KINDS)[number];
+/**
+ * Where an entry stands. pending: recorded, its eligibility date has not come; eligible: the date has come, waiting
+ * for approval; approved: the company has confirmed it; paid: the company has said it was paid; void: a mistake.
+ */
+export const EARNING_STATUSES = ['pending', 'eligible', 'approved', 'paid', 'void'] as const;
+export type EarningStatus = (typeof EARNING_STATUSES)[number];
+/** Days after a candidate joins before their incentive is eligible, unless the company has set another number. */
+export const INCENTIVE_ELIGIBILITY_DAYS = 90;
 export const recordEarning = z.object({
   userId: uuid, kind: z.enum(EARNING_KINDS), amount: money.refine((v) => !v.startsWith('-') && /[1-9]/.test(v), 'must be more than zero'), earnedOn: isoDate, title: text(150), note: z.string().trim().max(1000).optional(),
+  /** The placement this is for. An incentive for a placement becomes eligible a set number of days after the joining date. */
+  candidateId: uuid.optional(),
+  /** Overrides the eligibility date. A date in the future keeps the entry pending until then. */
+  eligibleOn: isoDate.optional(),
 }).strict();
+export const payEarning = z.object({ paidOn: isoDate }).strict();
+/** The company's own incentive rule: how many days after joining a placement incentive becomes eligible. */
+export const INCENTIVE_APPLIES_TO = ['client', 'in_house', 'both'] as const;
+export const setIncentiveRules = z.object({
+  eligibilityDays: z.number().int().min(0).max(730).optional(),
+  /** A fixed incentive recorded by itself for every closure from a date onwards. It is still approved by a person. */
+  auto: z.object({
+    enabled: z.boolean(), amount: money.refine((v) => !v.startsWith('-') && /[1-9]/.test(v), 'must be more than zero'), appliesTo: z.enum(INCENTIVE_APPLIES_TO), effectiveFrom: isoDate,
+    /** The last joining date covered. Left out or null: until the policy is switched off. */
+    effectiveTo: isoDate.nullable().optional(),
+  }).strict().refine((v) => !v.effectiveTo || v.effectiveTo >= v.effectiveFrom, { message: 'cannot be before the start date', path: ['effectiveTo'] }).optional(),
+}).strict().refine((v) => v.eligibilityDays !== undefined || v.auto !== undefined, 'nothing to update');
+export type IncentiveRules = {
+  eligibilityDays: number;
+  auto: { enabled: boolean; amount: string; appliesTo: (typeof INCENTIVE_APPLIES_TO)[number]; effectiveFrom: string; effectiveTo: string | null } | null;
+};
 export const voidEarning = z.object({ reason: text(300) }).strict();
-export type EarningView = { id: string; userId: string; kind: string; amount: string; currency: string; earnedOn: string; title: string; note: string | null; status: string; voidReason: string | null; createdAt: string };
+export type EarningView = {
+  id: string; userId: string; kind: string; amount: string; currency: string; earnedOn: string; title: string; note: string | null; status: EarningStatus; voidReason: string | null; createdAt: string;
+  candidateId: string | null; candidateName: string | null; eligibleOn: string | null; approvedAt: string | null; paidOn: string | null;
+  /** Typed in by a person, or made by the company's incentive policy when the candidate joined. */
+  source: 'manual' | 'policy';
+};
+
+// ---- my recruiting report -----------------------------------------------------------------------------------------------
+export const recruiterReportQuery = z.object({ period: z.enum(PERIODS).default('month'), userId: uuid.optional(), on: isoDate.optional() }).strict();
+/** One recruiter's own numbers, month by month, using the same definitions as the dashboard. */
+export type RecruiterReport = {
+  userId: string; period: Period; from: string; to: string;
+  months: Array<{ month: string; calls: number; interested: number; interviews: number; placements: number; target: number | null; earned: string }>;
+  totals: { calls: number; interested: number; interviews: number; placements: number; target: number | null; achievementPercent: number | null; earned: string };
+  /** Right now, whatever period is chosen. */
+  today: { calls: number; interested: number; followUpsToday: number; followUpsOverdue: number };
+};
 export type RecruiterView = { userId: string; email: string; name: string };
 
 // ---- my tasks -------------------------------------------------------------------------------------------------------
@@ -167,4 +273,28 @@ export type MyTaskItem = {
   /** Where the item comes from: your own to-do, a candidate follow-up, an interview, or an onboarding/exit checklist task. */
   source: 'task' | 'follow_up' | 'interview' | 'checklist';
   id: string; title: string; detail: string | null; dueAt: string | null; overdue: boolean; priority: string; href: string | null; done: boolean; completable: boolean;
+  /** Who gave you this task, when it is not one you added yourself. Such a task can be finished but not deleted. */
+  assignedBy: string | null;
+  /** A task given to you that you have said you are working on. */
+  inProgress: boolean;
+};
+/** A task given to someone else. */
+export const assignTask = z.object({
+  userId: uuid, title: text(200), notes: z.string().trim().max(2000).optional(), dueAt: when.optional(), priority: z.enum(TASK_PRIORITIES).default('normal'),
+  /** The candidate the task is about, if any. */
+  candidateId: uuid.optional(),
+}).strict();
+/** Changing a given task. A new person (userId) reassigns it; a null due date removes the date. */
+export const updateAssignedTask = z.object({
+  userId: uuid.optional(), title: text(200).optional(), notes: z.string().trim().max(2000).nullable().optional(), dueAt: when.nullable().optional(), priority: z.enum(TASK_PRIORITIES).optional(),
+}).strict().refine((v) => Object.keys(v).length > 0, 'nothing to update');
+export const cancelTask = z.object({ reason: text(300) }).strict();
+export const completeTask = z.object({ note: z.string().trim().max(1000).optional() }).strict();
+export const assignedTaskQuery = z.object({ scope: z.enum(['mine', 'all']).default('mine'), status: z.enum(['open', 'in_progress', 'overdue', 'done', 'cancelled']).optional(), userId: uuid.optional() }).strict();
+export type TaskAssignee = { userId: string; name: string };
+/** A task the caller gave to someone, and where it stands. */
+export type AssignedTaskView = {
+  id: string; userId: string; assigneeName: string; title: string; notes: string | null; dueAt: string | null; priority: string;
+  status: 'open' | 'in_progress' | 'overdue' | 'done' | 'cancelled'; completedAt: string | null; assignedAt: string;
+  assignedByUserId: string; assignedByName: string; completionNote: string | null; cancelReason: string | null; candidateId: string | null;
 };

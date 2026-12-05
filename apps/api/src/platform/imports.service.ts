@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { hasPermission, inBranchScope } from '@convoy/authz';
-import { IMPORT_COLUMNS, ImportType, ImportView, candidateImportRow, employeeImportRow, importQuery } from '@convoy/contracts';
+import { CANDIDATE_FIELDS, IMPORT_COLUMNS, ImportType, ImportView, candidateImportRow, employeeImportRow, importQuery } from '@convoy/contracts';
+
+/** The file column that carries each field of the calling sheet. A field not listed here has no column in a file. */
+const CANDIDATE_IMPORT_COLUMN: Record<string, string> = {
+  lastName: 'last_name', email: 'email', phone: 'phone', city: 'city', source: 'source', roleTitle: 'role_title', totalExperienceMonths: 'total_experience_months', noticePeriodDays: 'notice_period_days',
+};
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
@@ -66,7 +71,7 @@ export class ImportsService {
     }
 
     return this.db.run(ctxOf(a, `${type} import validated`), async (c) => {
-      const parsed = type === 'employees' ? await this.checkEmployees(c, a, header, table.slice(1)) : this.checkCandidates(header, table.slice(1));
+      const parsed = type === 'employees' ? await this.checkEmployees(c, a, header, table.slice(1)) : await this.checkCandidates(c, a, header, table.slice(1));
       await this.markDuplicates(c, a, type, parsed, q.duplicatePolicy);
       const accepted = parsed.filter((p) => p.errors.length === 0 && p.data).length;
       const skipped = parsed.filter((p) => p.errors.length === 0 && !p.data).length;
@@ -113,13 +118,22 @@ export class ImportsService {
       };
     });
   }
-  private checkCandidates(header: string[], rows: string[][]): Parsed[] {
+  /**
+   * A row must carry what the company requires on the calling sheet, for the fields a file has a column for. Required
+   * fields a file cannot carry (skills, client, call status, custom fields) are filled in on the candidate afterwards.
+   */
+  private async checkCandidates(c: PoolClient, a: RequestAuth, header: string[], rows: string[][]): Promise<Parsed[]> {
+    const required = (await c.query<{ field_key: string; label: string | null }>(
+      'SELECT field_key, label FROM candidate_field_settings WHERE tenant_id=$1 AND required AND visible', [a.tenantId])).rows
+      .flatMap((r) => (CANDIDATE_IMPORT_COLUMN[r.field_key] ? [{ column: CANDIDATE_IMPORT_COLUMN[r.field_key]!, label: r.label ?? CANDIDATE_FIELDS.find((f) => f.key === r.field_key)?.label ?? r.field_key }] : []));
     return rows.map((cells, i) => {
       const raw = this.rawRow(header, cells);
       const r = candidateImportRow.safeParse(raw);
       if (!r.success) return { rowNumber: i + 2, raw, data: null, errors: this.messages(r.error), keys: { email: null, phone: null } };
       const phone = r.data.phone ? normalisePhone(r.data.phone) : null;
       if (phone !== null && !/^\+?[0-9]{6,15}$/.test(phone)) return { rowNumber: i + 2, raw, data: null, errors: ['phone: expected 6 to 15 digits'], keys: { email: null, phone: null } };
+      const missing = required.filter((f) => { const v = (r.data as Record<string, unknown>)[f.column]; return v === undefined || v === null || v === ''; });
+      if (missing.length) return { rowNumber: i + 2, raw, data: null, errors: missing.map((f) => `${f.column}: ${f.label} is required`), keys: { email: null, phone: null } };
       return { rowNumber: i + 2, raw, errors: [], data: { ...r.data, phone }, keys: { email: r.data.email ?? null, phone } };
     });
   }
@@ -184,7 +198,7 @@ export class ImportsService {
       const rows = (await c.query<{ id: string; row_number: number; raw: Record<string, string> }>(
         `SELECT id, row_number, raw FROM import_rows WHERE tenant_id=$1 AND import_job_id=$2 AND status='valid' ORDER BY row_number`, [a.tenantId, id])).rows;
       const header = Object.keys(rows[0]?.raw ?? {});
-      const reparsed = type === 'employees' ? await this.checkEmployees(c, a, header, rows.map((r) => header.map((h) => r.raw[h] ?? ''))) : this.checkCandidates(header, rows.map((r) => header.map((h) => r.raw[h] ?? '')));
+      const reparsed = type === 'employees' ? await this.checkEmployees(c, a, header, rows.map((r) => header.map((h) => r.raw[h] ?? ''))) : await this.checkCandidates(c, a, header, rows.map((r) => header.map((h) => r.raw[h] ?? '')));
       await this.markDuplicates(c, a, type, reparsed, j.duplicate_policy as 'reject' | 'skip');   // the world may have changed since validation
       const report: Array<[number, string, string, string]> = [];
       let committed = 0; let failed = 0; let skipped = 0;

@@ -15,11 +15,12 @@ type Row = Record<string, unknown>;
 const s = (v: unknown): string | null => (v as string | null) ?? null;
 
 const ASSET = `SELECT id, employee_id, asset_type, description, serial_number, to_char(issued_on,'YYYY-MM-DD') AS issued_on, condition_on_issue,
-  to_char(returned_on,'YYYY-MM-DD') AS returned_on, condition_on_return, acknowledged_at FROM employee_assets`;
+  to_char(returned_on,'YYYY-MM-DD') AS returned_on, condition_on_return, acknowledged_at, quantity, imei2, accessories, asset_tag, imei, sim_number, sim_carrier, iccid FROM employee_assets`;
 const assetView = (r: Row): AssetView => ({
   id: r.id as string, employeeId: r.employee_id as string, assetType: r.asset_type as string, description: s(r.description), serialNumber: s(r.serial_number),
   issuedOn: r.issued_on as string, conditionOnIssue: s(r.condition_on_issue), returnedOn: s(r.returned_on), conditionOnReturn: s(r.condition_on_return),
   acknowledgedAt: r.acknowledged_at ? (r.acknowledged_at as Date).toISOString() : null,
+  quantity: (r.quantity as number) ?? 1, imei2: s(r.imei2), accessories: s(r.accessories), assetTag: s(r.asset_tag), imei: s(r.imei), simNumber: s(r.sim_number), simCarrier: s(r.sim_carrier), iccid: s(r.iccid),
 });
 const EDU = `SELECT id, employee_id, level, qualification, institution, board_university, year_of_passing, score FROM employee_education`;
 const eduView = (r: Row): EducationView => ({
@@ -76,9 +77,10 @@ export class BackgroundService {
       const e = await employeeFor(c, a, employeeId, 'asset.manage');
       if (['archived', 'exited'].includes(e.employment_status)) throw new ApiError('invalid_state', 409, `A ${e.employment_status} employee cannot be issued an asset`);
       const r = (await c.query(
-        `INSERT INTO employee_assets (tenant_id, employee_id, asset_type, description, serial_number, issued_on, condition_on_issue, issued_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-        [a.tenantId, employeeId, b.assetType, b.description ?? null, b.serialNumber ?? null, b.issuedOn, b.conditionOnIssue ?? null, a.userId])).rows[0]!;
+        `INSERT INTO employee_assets (tenant_id, employee_id, asset_type, description, serial_number, issued_on, condition_on_issue, issued_by, asset_tag, imei, sim_number, sim_carrier, iccid, quantity, imei2, accessories)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+        [a.tenantId, employeeId, b.assetType, b.description ?? null, b.serialNumber ?? null, b.issuedOn, b.conditionOnIssue ?? null, a.userId,
+          b.assetTag ?? null, b.imei ?? null, b.simNumber ?? null, b.simCarrier ?? null, b.iccid ?? null, b.quantity, b.imei2 ?? null, b.accessories ?? null])).rows[0]!;
       await this.audit.record(c, a, 'asset.issue', 'employee_assets', r.id, null, { employeeId, assetType: b.assetType });
       if (e.user_id && e.user_id !== a.userId) {
         await notify(c, { tenantId: a.tenantId, userIds: [e.user_id], eventKey: 'asset.issued', title: `Please confirm you received: ${b.assetType.replace(/_/g, ' ')}`,

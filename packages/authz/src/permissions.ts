@@ -71,6 +71,8 @@ export const PERMISSIONS = defs({
   'recruiter.manage_performance': { description: 'Set recruiter targets and record incentives, bonuses and rewards', sensitivity: 'sensitive' },
   'asset.manage': { description: 'Issue and take back company assets' },
   'task.manage_own': { description: 'Keep a personal task list' },
+  'task.assign': { description: 'Give tasks to other people and see whether they are done' },
+  'task.manage_all': { description: 'See, change and cancel every task given in the company' },
   'profile.update_own_background': { description: 'Add your own education and previous employment' },
   'document.upload_own': { description: 'Upload documents to your own profile' },
 

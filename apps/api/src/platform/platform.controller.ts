@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { RequirePermission } from '../auth/decorators';
 import { uuidParam } from '../common/params';
 import { AuditViewerService } from './audit-viewer.service';
 import { NotificationsService } from './notifications.service';
+import { NotificationAdminService } from './notification-admin.service';
 import { ReportsService } from './reports.service';
 
 @Controller()
@@ -12,6 +13,7 @@ export class PlatformController {
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(AuditViewerService) private readonly auditViewer: AuditViewerService,
     @Inject(ReportsService) private readonly reports: ReportsService,
+    @Inject(NotificationAdminService) private readonly notifyAdmin: NotificationAdminService,
   ) {}
 
   // ---- notifications (everyone, own only) ----
@@ -28,6 +30,22 @@ export class PlatformController {
   async prefs(@Req() req: Request) { return { data: await this.notifications.preferences(req.auth!) }; }
   @Put('me/notification-preferences/:key') @RequirePermission('profile.read_own')
   async setPref(@Req() req: Request, @Param('key') key: string, @Body() body: unknown) { return { data: await this.notifications.setPreference(req.auth!, key, body) }; }
+
+  // ---- notifications an administrator writes ----
+  @Get('notification-templates') @RequirePermission('notification.manage_templates')
+  async templates(@Req() req: Request) { return { data: await this.notifyAdmin.templates(req.auth!) }; }
+  @Put('notification-templates/events/:key') @RequirePermission('notification.manage_templates')
+  async setEventTemplate(@Req() req: Request, @Param('key') key: string, @Body() body: unknown) { return { data: await this.notifyAdmin.setEventTemplate(req.auth!, key, body) }; }
+  @Post('notification-templates') @HttpCode(201) @RequirePermission('notification.manage_templates')
+  async saveMessage(@Req() req: Request, @Body() body: unknown) { return { data: await this.notifyAdmin.saveMessage(req.auth!, body) }; }
+  @Delete('notification-templates/:id') @HttpCode(204) @RequirePermission('notification.manage_templates')
+  async removeTemplate(@Req() req: Request, @Param('id', uuidParam) id: string) { await this.notifyAdmin.removeTemplate(req.auth!, id); }
+  @Post('notifications/preview') @HttpCode(200) @RequirePermission('notification.manage_templates')
+  async previewSend(@Req() req: Request, @Body() body: unknown) { return { data: await this.notifyAdmin.preview(req.auth!, body) }; }
+  @Post('notifications/send') @HttpCode(201) @RequirePermission('notification.manage_templates')
+  async sendNotice(@Req() req: Request, @Body() body: unknown) { return { data: await this.notifyAdmin.send(req.auth!, body) }; }
+  @Get('notifications/sent') @RequirePermission('notification.manage_templates')
+  async sentNotices(@Req() req: Request) { return { data: await this.notifyAdmin.sent(req.auth!) }; }
 
   // ---- audit ----
   @Get('audit-logs') @RequirePermission('audit.read')

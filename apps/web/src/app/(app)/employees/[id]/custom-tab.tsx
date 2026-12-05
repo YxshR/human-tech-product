@@ -22,8 +22,8 @@ export async function CustomTab({ kind, id, back }: { kind: 'employees' | 'candi
       case 'phone': return { ...base, name: `z:values.${r.internalKey}`, kind: 'tel', value: (v as string) ?? '' };
       case 'url': return { ...base, name: `z:values.${r.internalKey}`, kind: 'url', value: (v as string) ?? '' };
       case 'checkbox': return { ...base, name: `b:values.${r.internalKey}`, kind: 'checkbox', value: v === true };
-      case 'single_select': return { ...base, name: `z:values.${r.internalKey}`, kind: 'select', options: r.options.map((o) => [o, o]), value: (v as string) ?? '' };
-      case 'multi_select': return { ...base, name: `l:values.${r.internalKey}`, kind: 'multiselect', options: r.options.map((o) => [o, o]), value: Array.isArray(v) ? (v as string[]) : [] };
+      case 'single_select': return { ...base, name: `z:values.${r.internalKey}`, kind: 'select', options: [...r.options.map((o) => [o, o] as [string, string]), ...(typeof v === 'string' && v && !r.options.includes(v) ? [[v, `${v} (no longer offered)`] as [string, string]] : [])], value: (v as string) ?? '' };
+      case 'multi_select': return { ...base, name: `l:values.${r.internalKey}`, kind: 'multiselect', options: [...r.options.map((o) => [o, o] as [string, string]), ...(Array.isArray(v) ? (v as string[]).filter((x) => !r.options.includes(x)).map((x) => [x, `${x} (no longer offered)`] as [string, string]) : [])], value: Array.isArray(v) ? (v as string[]) : [] };
       default: return { ...base, name: `z:values.${r.internalKey}`, value: (v as string) ?? '' };
     }
   };

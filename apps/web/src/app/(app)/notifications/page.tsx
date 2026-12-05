@@ -3,26 +3,34 @@ import { NOTIFICATION_EVENTS, type NotificationView, type PreferenceView } from 
 import { api } from '@/lib/api';
 import { submit } from '@/lib/actions';
 import { load, type Paged, type PageProps } from '@/lib/data';
-import { ActionButton, Card, Empty, Page, Pager, fmtDateTime, humanize } from '@/components/ui';
+import { ActionButton, Card, Empty, Page, Pager, Pill, fmtDateTime, humanize } from '@/components/ui';
 import { SubmitButton } from '@/components/submit-button';
 import { Icon } from '@/components/icons';
+import { EVENTS } from '@/lib/notification-events';
 
 export const metadata = { title: 'Notifications' };
 
-/** What each kind of notification means, in the reader's words. */
-const EVENTS: Record<string, [title: string, when: string]> = {
-  'leave.approved': ['Leave approved', 'When your leave request is approved'],
-  'leave.rejected': ['Leave rejected', 'When your leave request is turned down'],
-  'profile_change.approved': ['Profile change approved', 'When HR applies a change you asked for'],
-  'profile_change.rejected': ['Profile change rejected', 'When HR turns down a change you asked for'],
-  'bank.verified': ['Bank account verified', 'When your bank account is confirmed for salary'],
-  'bank.rejected': ['Bank account rejected', 'When your bank account could not be confirmed'],
-  'payslip.ready': ['Payslip ready', 'When a new payslip is available to you'],
-  'interview.scheduled': ['Interview scheduled', 'When a colleague schedules an interview for one of your candidates'],
-  'recruiter.target_set': ['Target set', 'When your monthly closure target is set or changed'],
-  'recruiter.earning_recorded': ['Incentive, bonus or reward', 'When an incentive, bonus or reward is recorded for you'],
-  'asset.issued': ['Asset issued', 'When the company hands you a laptop, phone or other asset to confirm'],
-};
+/** Where each kind of notification belongs and where it takes you. The category is the part of the event name before the dot. */
+const CATEGORY: Record<string, string> = { leave: 'Leave', profile_change: 'Profile', bank: 'Bank', payslip: 'Payslip', interview: 'Interview', recruiter: 'Performance', asset: 'Assets', task: 'Tasks', announcement: 'Company' };
+const categoryOf = (eventKey: string) => CATEGORY[eventKey.split('.')[0] ?? ''] ?? humanize(eventKey.split('.')[0] ?? 'update');
+const uuidOf = (v: unknown) => (typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
+/** The page a notification is about. Ids come from the notification's own data and are checked before they reach a link. */
+function linkOf(n: NotificationView): string | null {
+  const candidate = uuidOf(n.data.candidateId);
+  switch (n.eventKey) {
+    case 'leave.approved': case 'leave.rejected': return '/leave';
+    case 'profile_change.approved': case 'profile_change.rejected': return '/me?tab=requests';
+    case 'bank.verified': case 'bank.rejected': return '/me?tab=bank';
+    case 'payslip.ready': return '/payslips';
+    case 'interview.scheduled': return candidate ? `/recruitment/candidates/${candidate}?tab=interviews` : '/recruitment?tab=interviews';
+    case 'recruiter.target_set': return '/dashboard';
+    case 'recruiter.earning_recorded': case 'recruiter.earning_eligible': return '/recruitment?tab=earnings';
+    case 'asset.issued': return '/me?tab=assets';
+    case 'task.assigned': case 'task.changed': return '/tasks';
+    case 'task.completed': return '/tasks?show=given';
+    default: return null;
+  }
+}
 
 export default async function Notifications({ searchParams }: PageProps) {
   const sp = await searchParams;
@@ -43,7 +51,11 @@ export default async function Notifications({ searchParams }: PageProps) {
               {res.data.map((n) => (
                 <li key={n.id} className={n.readAt ? '' : 'unread'}>
                   <span className="ico"><Icon name="bell" size={16} /></span>
-                  <div><strong>{n.title}</strong>{n.body && <div>{n.body}</div>}<div className="when">{fmtDateTime(n.createdAt)}</div></div>
+                  <div>
+                    <strong>{linkOf(n) ? <Link href={linkOf(n)!}>{n.title}</Link> : n.title}</strong>{n.body && <div>{n.body}</div>}
+                    <div className="when"><Pill tag>{categoryOf(n.eventKey)}</Pill> {fmtDateTime(n.createdAt)} · {n.readAt ? 'Read' : <b>Unread</b>}</div>
+                  </div>
+                  {linkOf(n) && <Link className="btn sm" href={linkOf(n)!}>Open</Link>}
                   {!n.readAt && <ActionButton path={`/me/notifications/${n.id}/read`} back={back} ok="Marked as read" button="Mark as read" />}
                 </li>
               ))}

@@ -1,0 +1,20 @@
+/** What each kind of notification means, in the reader's words. Shared by the inbox and by the administrator's wording screen. */
+export const EVENTS: Record<string, [title: string, when: string]> = {
+  'leave.approved': ['Leave approved', 'When your leave request is approved'],
+  'leave.rejected': ['Leave rejected', 'When your leave request is turned down'],
+  'profile_change.approved': ['Profile change approved', 'When HR applies a change you asked for'],
+  'profile_change.rejected': ['Profile change rejected', 'When HR turns down a change you asked for'],
+  'bank.verified': ['Bank account verified', 'When your bank account is confirmed for salary'],
+  'bank.rejected': ['Bank account rejected', 'When your bank account could not be confirmed'],
+  'payslip.ready': ['Payslip ready', 'When a new payslip is available to you'],
+  'interview.scheduled': ['Interview scheduled', 'When a colleague schedules an interview for one of your candidates'],
+  'recruiter.target_set': ['Target set', 'When your monthly closure target is set or changed'],
+  'recruiter.earning_recorded': ['Incentive, bonus or reward', 'When an incentive, bonus or reward is recorded for you'],
+  'recruiter.earning_eligible': ['Incentive eligible', 'When an incentive reaches its eligibility date and waits for approval'],
+  'asset.issued': ['Asset issued', 'When the company hands you a laptop, phone or other asset to confirm'],
+  'task.assigned': ['Task given to you', 'When your manager or HR gives you a task'],
+  'task.completed': ['Task completed', 'When someone finishes a task you gave them'],
+  'task.changed': ['Task changed', 'When a task given to you gets a new date or moves to someone else'],
+  'task.cancelled': ['Task cancelled', 'When a task given to you is cancelled'],
+  announcement: ['Message from the company', 'When an administrator sends a message to you, your team, your branch or your role'],
+};

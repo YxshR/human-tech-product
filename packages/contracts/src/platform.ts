@@ -12,6 +12,23 @@ export const eventKey = z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/
 export type NotificationView = { id: string; eventKey: string; title: string; body: string | null; data: Record<string, unknown>; readAt: string | null; createdAt: string };
 export type PreferenceView = { eventKey: string; inAppEnabled: boolean; emailEnabled: boolean };
 
+// ---- notifications an administrator writes ------------------------------------------------------------------------------
+const noticeTitle = z.string().trim().min(1).max(150); const noticeBody = z.string().trim().max(1000);
+/**
+ * The company's own wording for one kind of automatic notification. {title} and {details} stand for what Convoy
+ * would have written, so "Leave update: {title}" keeps the facts and changes the voice.
+ */
+export const setEventTemplate = z.object({ title: noticeTitle, body: noticeBody.nullable().optional(), active: z.boolean().default(true) }).strict();
+/** A message saved to send again. */
+export const saveMessageTemplate = z.object({ name: z.string().trim().min(1).max(80), title: noticeTitle, body: noticeBody.optional() }).strict();
+export type NotificationTemplateView = { id: string; eventKey: string | null; name: string; title: string; body: string | null; active: boolean; updatedAt: string };
+/** Who a hand-written message goes to: one person, a department (team), a branch, or everyone holding a role. */
+export const AUDIENCE_TYPES = ['user', 'department', 'branch', 'role'] as const;
+export const audience = z.object({ type: z.enum(AUDIENCE_TYPES), id: z.string().trim().min(1).max(60) }).strict();
+export const sendNotification = z.object({ title: noticeTitle, body: noticeBody.optional(), audience }).strict();
+export type AudiencePreview = { recipients: number; label: string };
+export type BroadcastView = { id: string; title: string; body: string | null; audienceLabel: string; recipientCount: number; sentBy: string; createdAt: string };
+
 // ---- audit viewer -----------------------------------------------------------------------------------------------------
 export const auditQuery = z.object({
   entityType: z.string().trim().min(1).max(60).optional(), entityId: uuid.optional(), actorUserId: uuid.optional(),
@@ -20,7 +37,7 @@ export const auditQuery = z.object({
 export type AuditView = { id: string; action: string; entityType: string; entityId: string | null; actorUserId: string | null; actorName: string | null; reason: string | null; before: unknown; after: unknown; requestId: string | null; source: string; createdAt: string };
 
 // ---- reports & exports ------------------------------------------------------------------------------------------------
-export const REPORT_KEYS = ['headcount', 'employees', 'attendance_summary', 'leave_balances', 'hiring_funnel', 'candidates', 'placements', 'recruiter_activity'] as const;
+export const REPORT_KEYS = ['headcount', 'employees', 'attendance_summary', 'leave_balances', 'hiring_funnel', 'candidates', 'placements', 'recruiter_activity', 'asset_register'] as const;
 export type ReportKey = (typeof REPORT_KEYS)[number];
 export const reportFilters = z.object({
   branchId: uuid.optional(), from: isoDate.optional(), to: isoDate.optional(), asOf: isoDate.optional(),
@@ -33,7 +50,7 @@ export type ReportResult = { key: ReportKey; title: string; columns: Array<{ key
 export type ExportView = { id: string; reportKey: string; format: string; status: string; rowCount: number | null; createdAt: string; expiresAt: string | null };
 export const NOTIFICATION_EVENTS = [
   'leave.approved', 'leave.rejected', 'profile_change.approved', 'profile_change.rejected', 'bank.verified', 'bank.rejected', 'payslip.ready',
-  'interview.scheduled', 'recruiter.target_set', 'recruiter.earning_recorded', 'asset.issued',
+  'interview.scheduled', 'recruiter.target_set', 'recruiter.earning_recorded', 'recruiter.earning_eligible', 'asset.issued', 'task.assigned', 'task.completed', 'task.changed', 'task.cancelled', 'announcement',
 ] as const;
 
 // ---- imports ------------------------------------------------------------------------------------------------------------
@@ -71,17 +88,22 @@ export const createCustomField = z.object({
   entityType: z.enum(CUSTOM_ENTITIES), internalKey: z.string().trim().regex(/^[a-z][a-z0-9_]{1,40}$/, 'use lower-case letters, digits and _'), label: t(80), valueType: z.enum(CUSTOM_VALUE_TYPES),
   required: z.boolean().default(false), options: optionList.optional(),
 }).strict().refine((v) => (v.valueType === 'single_select' || v.valueType === 'multi_select') === (v.options !== undefined), { message: 'options are needed for select fields, and only for them', path: ['options'] });
-export const updateCustomField = z.object({ label: t(80).optional(), required: z.boolean().optional(), options: optionList.optional(), active: z.boolean().optional() }).strict()
+/** valueType changes the kind of answer: allowed when nothing is saved yet, or when every saved answer still reads correctly as the new kind. */
+export const updateCustomField = z.object({ label: t(80).optional(), required: z.boolean().optional(), options: optionList.optional(), active: z.boolean().optional(), valueType: z.enum(CUSTOM_VALUE_TYPES).optional() }).strict()
   .refine((v) => Object.keys(v).length > 0, 'nothing to update');
 export const setCustomValues = z.object({ values: z.record(z.string().regex(/^[a-z][a-z0-9_]{1,40}$/), z.unknown()) }).strict();
 export type CustomFieldView = { id: string; entityType: string; internalKey: string; label: string; valueType: string; required: boolean; options: string[]; active: boolean };
+/** Kinds an existing field with saved answers can become without changing what those answers mean. */
+export const SAFE_TYPE_CHANGES: Partial<Record<CustomValueType, CustomValueType[]>> = {
+  short_text: ['long_text'], email: ['short_text', 'long_text'], phone: ['short_text', 'long_text'], url: ['long_text'], single_select: ['multi_select', 'short_text'],
+};
 
 // ---- saved views --------------------------------------------------------------------------------------------------------
 export const VIEW_ENTITIES: Record<string, { columns: string[]; filters: string[] }> = {
   employees: { columns: ['employeeNumber', 'name', 'workEmail', 'status', 'branch', 'department', 'joinedAt'], filters: ['status', 'branchId', 'q'] },
   candidates: {
-    columns: ['candidateCode', 'name', 'email', 'phone', 'stage', 'source', 'role', 'recruiter', 'callStatus', 'lastCalledAt', 'city', 'experience', 'noticePeriod', 'client', 'job', 'followUp', 'updatedAt'],
-    filters: ['stage', 'clientId', 'jobRequirementId', 'recruiterUserId', 'q', 'callStatus', 'mine'],
+    columns: ['candidateCode', 'name', 'email', 'phone', 'stage', 'source', 'role', 'recruiter', 'callStatus', 'lastCalledAt', 'city', 'experience', 'noticePeriod', 'client', 'job', 'followUp', 'updatedAt', 'skills', 'qualification', 'currentCtc', 'expectedCtc', 'addedAt'],
+    filters: ['stage', 'clientId', 'jobRequirementId', 'recruiterUserId', 'q', 'callStatus', 'mine', 'followUp'],
   },
   leave_requests: { columns: ['employee', 'type', 'start', 'end', 'days', 'status'], filters: ['status', 'employeeId'] },
 };

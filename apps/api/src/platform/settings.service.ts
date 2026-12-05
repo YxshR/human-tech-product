@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { authorizeOnEmployee, hasPermission } from '@convoy/authz';
 import {
-  BillingView, CUSTOM_COLUMN_RE, CustomFieldView, CustomValueType, PRIVACY_TRANSITIONS, PrivacyRequestView, RetentionView, VIEW_ENTITIES, ViewView,
+  BillingView, CUSTOM_COLUMN_RE, CustomFieldView, CustomValueType, PRIVACY_TRANSITIONS, PrivacyRequestView, RetentionView, SAFE_TYPE_CHANGES, VIEW_ENTITIES, ViewView,
   createCustomField, createPrivacyRequest, createView, setCustomValues, setRetention, updateCustomField, updatePrivacyRequest, updateView,
 } from '@convoy/contracts';
 import { Database } from '../db';
@@ -65,12 +65,28 @@ export class SettingsService {
     return this.db.run(ctxOf(a, 'custom field updated'), async (c) => {
       const cur = (await c.query(`SELECT * FROM custom_field_definitions WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, [a.tenantId, id])).rows[0];
       if (!cur) throw notFound('custom field');
-      const isSelect = cur.value_type === 'single_select' || cur.value_type === 'multi_select';
-      if (b.options !== undefined && !isSelect) throw bad('options', 'only select fields have options');
+      const from = cur.value_type as CustomValueType; const to = b.valueType ?? from;
+      const select = (t: CustomValueType) => t === 'single_select' || t === 'multi_select';
+      if (b.options !== undefined && !select(to)) throw bad('options', 'only select fields have options');
+      let options: string[] | null = b.options ?? null;
+      if (to !== from) {
+        // Saved answers are never reinterpreted silently: a change is allowed when nothing is saved, or when every answer still means the same thing.
+        const saved = (await c.query<{ n: number }>('SELECT count(*)::int n FROM custom_field_values WHERE tenant_id=$1 AND definition_id=$2 AND value_json IS NOT NULL', [a.tenantId, id])).rows[0]!.n;
+        if (saved > 0 && !(SAFE_TYPE_CHANGES[from] ?? []).includes(to)) {
+          throw new ApiError('invalid_state', 409, `${saved} saved answer${saved === 1 ? '' : 's'} would no longer fit. Hide this field and add a new one of the kind you need; the old answers stay on record.`);
+        }
+        if (select(to) && !select(from) && !options) throw bad('options', 'choices are needed for a select field');
+        if (select(to) && select(from) && !options) options = cur.options as string[];
+        if (!select(to)) options = [];
+        if (saved > 0 && from === 'single_select' && to === 'multi_select') {
+          await c.query(`UPDATE custom_field_values SET value_json=jsonb_build_array(value_json) WHERE tenant_id=$1 AND definition_id=$2 AND jsonb_typeof(value_json)='string'`, [a.tenantId, id]);
+        }
+      }
       const r = (await c.query(
-        `UPDATE custom_field_definitions SET label=COALESCE($3,label), required=COALESCE($4,required), options=COALESCE($5::jsonb,options), active=COALESCE($6,active) WHERE tenant_id=$1 AND id=$2 RETURNING *`,
-        [a.tenantId, id, b.label ?? null, b.required ?? null, b.options ? JSON.stringify(b.options) : null, b.active ?? null])).rows[0]!;
-      await this.audit.record(c, a, 'custom_field.update', 'custom_field_definitions', id, { label: cur.label, required: cur.required, active: cur.active }, b);
+        `UPDATE custom_field_definitions SET label=COALESCE($3,label), required=COALESCE($4,required), options=COALESCE($5::jsonb,options), active=COALESCE($6,active), value_type=$7 WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+        [a.tenantId, id, b.label ?? null, b.required ?? null, options ? JSON.stringify(options) : null, b.active ?? null, to])).rows[0]!;
+      const def = (x: Row) => ({ label: x.label, valueType: x.value_type, required: x.required, options: x.options, active: x.active });
+      await this.audit.record(c, a, 'custom_field.update', 'custom_field_definitions', id, def(cur), def(r));
       return this.fieldView(r);
     });
   }
@@ -109,10 +125,15 @@ export class SettingsService {
         if (!d) throw bad(`values.${k}`, `unknown field "${k}"`);
         if (!d.active) throw bad(`values.${k}`, `field "${k}" is no longer in use`);
       }
+      // An answer saved before a choice was retired stays valid while it is left unchanged: old records are never forced to change.
+      const stored = new Map((await c.query<{ definition_id: string; value_json: unknown }>(
+        'SELECT definition_id, value_json FROM custom_field_values WHERE tenant_id=$1 AND entity_type=$2 AND entity_id=$3', [a.tenantId, entity, id])).rows.map((r) => [r.definition_id, r.value_json]));
       const written: Record<string, unknown> = {};
       for (const k of keys) {
         const d = byKey.get(k)!;
-        const v = checkCustomValue(d, values[k]);
+        const kept = stored.get(d.id as string);
+        const unchanged = kept !== undefined && kept !== null && JSON.stringify(kept) === JSON.stringify(values[k]);
+        const v = unchanged ? kept : checkCustomValue(d, values[k]);
         if (v === null && d.required) throw bad(`values.${k}`, `${d.label} is required`);
         await c.query(
           `INSERT INTO custom_field_values (tenant_id, definition_id, entity_type, entity_id, value_json, updated_by) VALUES ($1,$2,$3,$4,$5,$6)

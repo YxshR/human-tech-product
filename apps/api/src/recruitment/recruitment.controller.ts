@@ -33,6 +33,13 @@ export class RecruitmentController {
     const r = await this.svc.list(req.auth!, query);
     return { data: r.data, page: { nextCursor: r.nextCursor, limit: r.data.length } };
   }
+  // Declared before candidates/:id so the fixed words are not read as an id.
+  @Get('candidates/suggestions') @RequirePermission('candidate.read')
+  async suggestions(@Req() req: Request) { return { data: await this.svc.suggestions(req.auth!) }; }
+  @Get('candidate-fields') @RequirePermission('candidate.read', 'custom_field.manage')
+  async fields(@Req() req: Request) { return { data: await this.svc.fields(req.auth!) }; }
+  @Put('candidate-fields/:key') @RequirePermission('custom_field.manage')
+  async setField(@Req() req: Request, @Param('key') key: string, @Body() body: unknown) { return { data: await this.svc.setField(req.auth!, key, body) }; }
   @Post('candidates') @HttpCode(201) @RequirePermission('candidate.create')
   async create(@Req() req: Request, @Body() body: unknown) { return { data: await this.svc.create(req.auth!, body) }; }
   @Get('candidates/:id') @RequirePermission('candidate.read')

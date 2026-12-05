@@ -123,6 +123,7 @@ async function Bank({ id, back, docs, canUpload }: { id: string; back: string; d
           <Table rows={accounts} cols={[
             { h: 'Account', c: (b) => <div className="stack"><strong>{b.accountNumberMasked}</strong><span className="muted">{b.accountHolderName}</span></div> },
             { h: 'Bank', c: (b) => <div className="stack"><span>{b.bankName ?? '—'}</span><span className="muted">{b.ifsc ?? ''}</span></div> },
+            { h: 'Contact number', c: (b) => b.contactPhone ?? '—' },
             { h: 'From', c: (b) => fmtDate(b.effectiveFrom) },
             { h: 'Status', c: (b) => <Pill tone={b.status === 'verified' ? 'ok' : b.status === 'rejected' ? 'bad' : b.status === 'pending_verification' ? 'warn' : undefined}>{b.status === 'pending_verification' ? 'Waiting for verification' : humanize(b.status)}</Pill> },
           ]} empty={<Empty icon="card" title="No salary account yet">Upload a cancelled cheque below so finance can add it.</Empty>} />

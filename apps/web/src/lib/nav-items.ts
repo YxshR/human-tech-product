@@ -1,15 +1,23 @@
 import type { IconName } from '@/components/icons';
 
-export interface NavItem { href: string; label: string; icon: IconName; any: string[]; hint?: string }
+export interface NavItem {
+  href: string; label: string; icon: IconName; any: string[]; hint?: string;
+  /** A parent entry that opens to show these. Its own `href` is where it goes when the menu is collapsed to icons. */
+  children?: NavItem[];
+  /** The child that is showing when the address names none (the page's own default tab). */
+  fallback?: boolean;
+}
 export interface NavGroup { title: string; items: NavItem[] }
 
 /** The whole menu. `any` lists the permissions that make an entry visible (empty = everyone). The API still decides what each page may show. */
 export const NAV_GROUPS: NavGroup[] = [
   { title: 'Me', items: [
     { href: '/dashboard', label: 'Home', icon: 'home', any: [], hint: 'Your day at a glance' },
-    { href: '/me', label: 'My profile', icon: 'user', any: ['profile.read_own'], hint: 'Your details and change requests' },
-    { href: '/leave', label: 'Leave', icon: 'calendar', any: ['leave.request', 'leave.read_own', 'leave.read_team', 'leave.read_all'], hint: 'Apply, approve, balances' },
-    { href: '/attendance', label: 'Attendance', icon: 'clock', any: ['attendance.checkin_own', 'attendance.read_own', 'attendance.read', 'attendance.mark'], hint: 'Check in, corrections, team' },
+    // Profile lives in the account menu at the top right, next to Log out.
+    { href: '/attendance', label: 'Leave management', icon: 'calendar', any: [], hint: 'Attendance and leave', children: [
+      { href: '/attendance', label: 'Attendance', icon: 'clock', any: ['attendance.checkin_own', 'attendance.read_own', 'attendance.read', 'attendance.mark'], hint: 'Check in, corrections, team' },
+      { href: '/leave', label: 'Leave requests', icon: 'calendar', any: ['leave.request', 'leave.read_own', 'leave.read_team', 'leave.read_all'], hint: 'Apply, approve, balances' },
+    ] },
     { href: '/payslips', label: 'My payslips', icon: 'receipt', any: ['payslip.read_own'], hint: 'View and download payslips' },
     { href: '/notifications', label: 'Notifications', icon: 'bell', any: ['profile.read_own'], hint: 'Updates and preferences' },
     { href: '/tasks', label: 'My tasks', icon: 'listCheck', any: ['task.manage_own'], hint: 'To-dos, follow-ups and interviews' },
@@ -29,7 +37,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: '/access', label: 'Users & roles', icon: 'shield', any: ['user.read', 'role.read'], hint: 'Invitations and access' },
     { href: '/leave/admin', label: 'Leave policy', icon: 'sliders', any: ['leave.manage_policy'], hint: 'Leave types and rules' },
     { href: '/attendance/admin', label: 'Attendance policy', icon: 'sliders', any: ['attendance.manage_policy'], hint: 'Shifts and rules' },
-    { href: '/settings', label: 'Settings', icon: 'settings', any: ['custom_field.manage', 'privacy.manage'], hint: 'Custom fields and saved views' },
+    { href: '/settings', label: 'Settings', icon: 'settings', any: ['custom_field.manage', 'privacy.manage'], hint: 'Fields, table columns and notifications' },
   ] },
   { title: 'Data', items: [
     { href: '/reports', label: 'Reports & exports', icon: 'chart', any: ['report.read', 'candidate.read', 'export.create'], hint: 'Numbers and CSV downloads' },
@@ -55,16 +63,26 @@ export const QUICK_ACTIONS: QuickAction[] = [
 ];
 
 /**
- * A recruiter's menu: the seven places their day is spent. Profile, payslips and settings live in the account menu.
+ * A recruiter's menu, as the employee panel lays it out: Dashboard, Workspace (opening into the five places a
+ * recruiter works), Leave management (attendance and leave requests), Reports, Notifications and My tasks.
+ * Profile, payslips and settings live in the account menu at the top right.
  * Used for people who work candidates but do not run the company's people records (no employee.read).
  */
 export const RECRUITER_NAV: NavGroup[] = [
   { title: 'Recruiter', items: [
     { href: '/dashboard', label: 'Dashboard', icon: 'home', any: [], hint: 'Closures, targets and earnings' },
-    { href: '/recruitment', label: 'Workspace', icon: 'briefcase', any: ['candidate.read'], hint: 'JDs, calling, pipeline, interviews, placements' },
+    { href: '/recruitment', label: 'Workspace', icon: 'briefcase', any: ['candidate.read'], hint: 'JDs, calling, candidates, interviews, placements', children: [
+      { href: '/recruitment?tab=jds', label: 'Job descriptions', icon: 'briefcase', any: ['candidate.read'], hint: 'The jobs you are hiring for' },
+      { href: '/recruitment?tab=calling', label: 'Daily calling', icon: 'phone', any: ['candidate.read'], hint: 'Log calls and add candidates', fallback: true },
+      { href: '/recruitment?tab=pipeline', label: 'My candidates', icon: 'users', any: ['candidate.read'], hint: 'Interested candidates and their stage' },
+      { href: '/recruitment?tab=interviews', label: 'Interviews', icon: 'calendar', any: ['candidate.read'], hint: 'Scheduled and past interviews' },
+      { href: '/recruitment?tab=placements', label: 'My placements', icon: 'check', any: ['candidate.read'], hint: 'Candidates who joined' },
+    ] },
+    { href: '/attendance', label: 'Leave management', icon: 'calendar', any: [], hint: 'Attendance and leave', children: [
+      { href: '/attendance', label: 'Attendance', icon: 'clock', any: ['attendance.checkin_own', 'attendance.read_own'], hint: 'Check in and your days' },
+      { href: '/leave', label: 'Leave requests', icon: 'calendar', any: ['leave.request', 'leave.read_own'], hint: 'Apply, balances and approvals' },
+    ] },
     { href: '/reports', label: 'Reports', icon: 'chart', any: ['report.read', 'candidate.read'], hint: 'Your activity, placements and exports' },
-    { href: '/leave', label: 'Leave', icon: 'calendar', any: ['leave.request', 'leave.read_own'], hint: 'Apply, balances and approvals' },
-    { href: '/attendance', label: 'Attendance', icon: 'clock', any: ['attendance.checkin_own', 'attendance.read_own'], hint: 'Check in and your days' },
     { href: '/notifications', label: 'Notifications', icon: 'bell', any: ['profile.read_own'], hint: 'Updates and preferences' },
     { href: '/tasks', label: 'My tasks', icon: 'listCheck', any: ['task.manage_own', 'candidate.read'], hint: 'To-dos, follow-ups and interviews' },
   ] },
@@ -73,8 +91,18 @@ export const isRecruiterShaped = (perms: string[]): boolean => perms.includes('c
 
 export function visibleGroups(perms: string[]): NavGroup[] {
   const have = new Set(perms);
-  return (isRecruiterShaped(perms) ? RECRUITER_NAV : NAV_GROUPS).map((g) => ({ ...g, items: g.items.filter((i) => i.any.length === 0 || i.any.some((p) => have.has(p))) })).filter((g) => g.items.length > 0);
+  const allowed = (i: NavItem) => i.any.length === 0 || i.any.some((p) => have.has(p));
+  // A parent is shown when the person may open at least one of its children, and points at the first of them.
+  const prune = (items: NavItem[]): NavItem[] => items.flatMap((i) => {
+    if (!i.children) return allowed(i) ? [i] : [];
+    const children = i.children.filter(allowed);
+    return children.length && allowed(i) ? [{ ...i, href: children[0]!.href.split('?')[0]!, children }] : [];
+  });
+  return (isRecruiterShaped(perms) ? RECRUITER_NAV : NAV_GROUPS).map((g) => ({ ...g, items: prune(g.items) })).filter((g) => g.items.length > 0);
 }
+/** Every page in the menu, parents replaced by their children: for search and for "where am I". */
+export const flatItems = (groups: NavGroup[]): Array<{ group: string; item: NavItem; parent?: NavItem }> =>
+  groups.flatMap((g) => g.items.flatMap((i) => (i.children ? i.children.map((c) => ({ group: g.title, item: c, parent: i })) : [{ group: g.title, item: i }])));
 export function visibleActions(perms: string[]): QuickAction[] {
   const have = new Set(perms);
   return QUICK_ACTIONS.filter((a) => a.any.some((p) => have.has(p)));

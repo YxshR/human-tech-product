@@ -45,7 +45,7 @@ export async function AssetsCard({ employeeId, back, self }: { employeeId: strin
       {self && pending.length > 0 && <Callout tone="warn" title={`Please confirm ${pending.length === 1 ? 'this asset' : `these ${pending.length} assets`}`}><p>Check the details, then press “I have received it”. That is your undertaking to look after company property and return it when asked.</p></Callout>}
       <Card wide title="Company assets" desc={self ? 'Laptops, phones, SIM cards and other company property in your hands.' : 'Company property issued to this person, and whether they have confirmed receiving it.'}>
         <Table rows={rows} cols={[
-          { h: 'Asset', c: (a) => <div className="stack"><strong>{humanize(a.assetType)}</strong><span className="muted">{[a.description, a.serialNumber && `S/N ${a.serialNumber}`].filter(Boolean).join(' · ') || '—'}</span></div> },
+          { h: 'Asset', c: (a) => <div className="stack"><strong>{humanize(a.assetType)}{a.quantity > 1 ? ` × ${a.quantity}` : ''}</strong><span className="muted">{[a.description, a.serialNumber && `S/N ${a.serialNumber}`, a.assetTag && `Tag ${a.assetTag}`].filter(Boolean).join(' · ') || '—'}</span>{(a.imei || a.imei2 || a.simNumber || a.simCarrier || a.iccid) && <span className="muted">{[a.imei && `IMEI ${a.imei}`, a.imei2 && `IMEI 2 ${a.imei2}`, a.simNumber && `SIM ${a.simNumber}`, a.simCarrier, a.iccid && `ICCID ${a.iccid}`].filter(Boolean).join(' · ')}</span>}{a.accessories && <span className="muted">With: {a.accessories}</span>}</div> },
           { h: 'Issued', c: (a) => <div className="stack"><span>{fmtDate(a.issuedOn)}</span>{a.conditionOnIssue && <span className="muted">{a.conditionOnIssue}</span>}</div> },
           { h: 'Undertaking', c: (a) => (a.acknowledgedAt ? <Pill tone="ok">{`Confirmed ${fmtDate(a.acknowledgedAt)}`}</Pill> : a.returnedOn ? '—' : <Pill tone="warn">Not confirmed yet</Pill>) },
           { h: 'Returned', c: (a) => (a.returnedOn ? <div className="stack"><span>{fmtDate(a.returnedOn)}</span>{a.conditionOnReturn && <span className="muted">{a.conditionOnReturn}</span>}</div> : <Pill tone="info">With {self ? 'you' : 'them'}</Pill>) },
@@ -67,7 +67,9 @@ export async function AssetsCard({ employeeId, back, self }: { employeeId: strin
         <Card title="Issue an asset" desc="The employee is told and asked to confirm they received it.">
           <ActionForm path={`/employees/${employeeId}/assets`} back={back} ok="Asset issued" button="Issue asset" fields={[
             { name: 's:assetType', label: 'Asset', kind: 'select', required: true, options: ASSET_TYPES.map((t) => [t, humanize(t)]) },
-            { name: 's:description', label: 'Description', placeholder: 'For example: Dell Latitude 5440, 16 GB' }, { name: 's:serialNumber', label: 'Serial or SIM number' },
+            { name: 's:description', label: 'Brand and model', placeholder: 'For example: Dell Latitude 5440, 16 GB' }, { name: 's:serialNumber', label: 'Serial number' }, { name: 's:assetTag', label: 'Asset tag', hint: 'The company’s own label on the item.' },
+            { name: 'n:quantity', label: 'How many', kind: 'number', min: 1, value: 1, hint: 'More than 1 for chargers, cables or cards.' },
+            { name: 's:imei', label: 'IMEI', hint: 'Phones only: 15 digits.' }, { name: 's:imei2', label: 'IMEI 2', hint: 'Dual-SIM phones only: the second 15 digits.' }, { name: 's:simNumber', label: 'SIM mobile number', kind: 'tel' }, { name: 's:simCarrier', label: 'SIM carrier', placeholder: 'Airtel, Jio, Vi…' }, { name: 's:iccid', label: 'SIM ICCID', hint: 'The 19 or 20 digits printed on the SIM card.' }, { name: 's:accessories', label: 'Accessories handed over', placeholder: 'Charger, bag, mouse…' },
             { name: 'd:issuedOn', label: 'Issued on', kind: 'date', required: true, value: today() }, { name: 's:conditionOnIssue', label: 'Condition', placeholder: 'For example: new, with charger' },
           ]} />
         </Card>

@@ -1,11 +1,11 @@
 'use client';
 import Link from 'next/link';
 import { LogoMark } from './logo';
-import { usePathname } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './icons';
 import { CommandPalette } from './palette';
-import type { NavGroup, QuickAction } from '@/lib/nav-items';
+import type { NavGroup, NavItem, QuickAction } from '@/lib/nav-items';
 
 type Theme = 'light' | 'dark' | 'system';
 const initials = (s: string) => (s.split('@')[0] ?? s).split(/[._\s-]+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
@@ -30,6 +30,55 @@ function useTheme() {
   }, []);
   const dark = theme === 'dark' || (theme === 'system' && systemDark);
   return { theme, dark, toggle: () => apply(dark ? 'light' : 'dark') };
+}
+
+interface SideProps { groups: NavGroup[]; path: string; active: (href: string) => boolean; collapsed: boolean; unread: number }
+function SideLinksWithQuery(p: SideProps) {
+  const sp = useSearchParams();
+  return <SideLinks {...p} tab={sp} />;
+}
+/** The menu itself. A parent opens to show its children; with the menu collapsed to icons it is a plain link instead. */
+function SideLinks({ groups, path, tab, active, collapsed, unread }: SideProps & { tab: { get(k: string): string | null } | null }) {
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
+  const childActive = (c: NavItem): boolean => {
+    const [p, q] = c.href.split('?') as [string, string | undefined];
+    if (!q) return active(p);
+    if (path !== p || !tab) return false;
+    const want = [...new URLSearchParams(q)];
+    // No tab named in the address: the page is showing its default one.
+    return want.every(([k, v]) => tab.get(k) === v) || (!!c.fallback && want.every(([k]) => tab.get(k) === null));
+  };
+  const link = (i: NavItem, on: boolean, cls?: string) => (
+    <Link key={i.href} href={i.href} className={cls} data-label={i.label} aria-current={on ? 'page' : undefined} title={collapsed ? i.label : undefined}>
+      <Icon name={i.icon} /><span className="label">{i.label}</span>
+      {i.href === '/notifications' && unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}
+    </Link>
+  );
+  return (
+    <>
+      {groups.map((g) => (
+        <div key={g.title}>
+          <div className="group">{g.title}</div>
+          {g.items.map((i) => {
+            if (!i.children) return link(i, active(i.href));
+            const inside = i.children.some((c) => path === c.href.split('?')[0] || path.startsWith(`${c.href.split('?')[0]}/`));
+            const open = opened[i.label] ?? inside;
+            const id = `sub-${i.label.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+            return (
+              <div key={i.label} className="navgroup">
+                <button type="button" className="navparent" aria-expanded={open} aria-controls={id} data-active={inside} onClick={() => setOpened((o) => ({ ...o, [i.label]: !open }))}>
+                  <Icon name={i.icon} /><span className="label">{i.label}</span><span className="chev" aria-hidden="true"><Icon name="chevronDown" size={14} /></span>
+                </button>
+                {/* Icons only: there is no room to open, so the parent goes straight to its first page. */}
+                {link(i, inside, 'navparent-link')}
+                <div className="subnav" id={id} hidden={!open}>{i.children.map((c) => link(c, childActive(c)))}</div>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </>
+  );
 }
 
 export function AppShell({ groups, actions, unread, email, companies, tenantId, switchCompany, account, children }: {
@@ -69,8 +118,10 @@ export function AppShell({ groups, actions, unread, email, companies, tenantId, 
   }, []);
   const flip = () => setCollapsed((c) => { try { localStorage.setItem('ht_side', c ? '0' : '1'); } catch { /* ignore */ } return !c; });
 
-  const active = (href: string) => (href === '/dashboard' ? path === href : path === href || (path.startsWith(`${href}/`) && !groups.some((g) => g.items.some((i) => i.href !== href && i.href.startsWith(`${href}/`) && path.startsWith(i.href)))));
-  const here = groups.flatMap((g) => g.items.map((i) => ({ g: g.title, i }))).find((x) => active(x.i.href));
+  // Where each page lives, by address alone. A parent whose children are tabs of one page (Workspace) stands for them all.
+  const places = groups.flatMap((g) => g.items.flatMap((i) => (i.children && i.children.every((c) => !c.href.includes('?')) ? i.children : [i]).map((x) => ({ g: g.title, i: x }))));
+  const active = (href: string) => (href === '/dashboard' ? path === href : path === href || (path.startsWith(`${href}/`) && !places.some((x) => x.i.href !== href && x.i.href.startsWith(`${href}/`) && path.startsWith(x.i.href))));
+  const here = places.find((x) => active(x.i.href));
   const company = companies.find((c) => c.id === tenantId)?.name ?? '';
 
   return (
@@ -84,17 +135,10 @@ export function AppShell({ groups, actions, unread, email, companies, tenantId, 
           </Link>
         </div>
         <nav className="side-nav" aria-label="Main">
-          {groups.map((g) => (
-            <div key={g.title}>
-              <div className="group">{g.title}</div>
-              {g.items.map((i) => (
-                <Link key={i.href} href={i.href} data-label={i.label} aria-current={active(i.href) ? 'page' : undefined} title={collapsed ? i.label : undefined}>
-                  <Icon name={i.icon} /><span className="label">{i.label}</span>
-                  {i.href === '/notifications' && unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}
-                </Link>
-              ))}
-            </div>
-          ))}
+          {/* The address's ?tab= decides which Workspace entry is lit; it is read inside a boundary so no page waits on it. */}
+          <Suspense fallback={<SideLinks groups={groups} path={path} tab={null} active={active} collapsed={collapsed} unread={unread} />}>
+            <SideLinksWithQuery groups={groups} path={path} active={active} collapsed={collapsed} unread={unread} />
+          </Suspense>
         </nav>
         <div className="side-foot">
           <button type="button" className="collapse-btn" onClick={flip} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><Icon name="chevronLeft" /><span className="label">Collapse menu</span></button>

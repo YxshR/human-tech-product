@@ -1,10 +1,10 @@
-import { ACTIVITY_TYPES, CANDIDATE_STAGES, EMPLOYMENT_TYPES, INTERVIEW_OUTCOMES, type ActivityView, type BranchView, type CandidateView, type InterviewView, type JobView, type StageHistoryView } from '@convoy/contracts';
+import { ACTIVITY_TYPES, CANDIDATE_STAGES, EMPLOYMENT_TYPES, INTERVIEW_OUTCOMES, type ActivityView, type BranchView, type CandidateFieldView, type CandidateView, type InterviewView, type JobView, type StageHistoryView } from '@convoy/contracts';
 import { CallStatusSelect } from '@/components/call-status';
 import { CALL_LABEL } from '@/lib/call-labels';
 import { interviewFields } from '../../interview-fields';
 import { CustomTab } from '../../../employees/[id]/custom-tab';
 import { can, load, loadOr404, options, today, type PageProps } from '@/lib/data';
-import { Avatar, ActionButton, ActionForm, Card, Details, Empty, KV, Page, Pill, Table, Tabs, dash, fmtDateTime, humanize, inr, NoAccess } from '@/components/ui';
+import { Avatar, ActionButton, ActionForm, Card, Details, Empty, KV, Page, Pill, Table, Tabs, dash, fmtDateTime, humanize, inr, type FieldSpec, NoAccess } from '@/components/ui';
 
 export const metadata = { title: 'Candidate' };
 const TABS: Array<[string, string]> = [['overview', 'Overview'], ['interviews', 'Interviews'], ['activity', 'Calls & notes'], ['history', 'Stage history'], ['custom', 'Custom fields']];
@@ -33,15 +33,24 @@ async function Overview({ c, back }: { c: CandidateView; back: string }) {
   const branches = convert ? ((await load<BranchView[]>('/branches')) ?? []) : [];
   const job = c.jobRequirementId ? await load<JobView>(`/job-requirements/${c.jobRequirementId}`) : null;
   const p = `/candidates/${c.id}`;
+  // The calling sheet as the company set it up: its own field names, what must be filled, and what it stopped using.
+  const sheet = new Map(((await load<CandidateFieldView[]>('/candidate-fields')) ?? []).map((f) => [f.key, f]));
+  const L = (key: string, builtIn: string) => sheet.get(key)?.label ?? builtIn;
+  const on = (key: string) => sheet.get(key)?.visible ?? true;
+  const must = (key: string) => sheet.get(key)?.required ?? false;
   return (
     <>
       <Card title="Details" wide>
         <KV items={[
-          ['Email', dash(c.email)], ['Phone', dash(c.phone)], ['City', dash(c.city)], ['Source', dash(c.source)],
-          ['Experience', c.totalExperienceMonths === null ? '—' : `${Math.floor(c.totalExperienceMonths / 12)}y ${c.totalExperienceMonths % 12}m`], ['Notice period', c.noticePeriodDays === null ? '—' : `${c.noticePeriodDays} days`],
+          ...([
+            ['email', L('email', 'Email'), dash(c.email), c.email], ['phone', L('phone', 'Phone'), dash(c.phone), c.phone], ['city', L('city', 'Location'), dash(c.city), c.city], ['source', L('source', 'Source'), dash(c.source), c.source],
+            ['roleTitle', L('roleTitle', 'Profile / role'), dash(c.roleTitle), c.roleTitle], ['skills', L('skills', 'Skills'), c.skills.join(', ') || '—', c.skills.length ? c.skills : null], ['qualification', L('qualification', 'Qualification'), dash(c.qualification), c.qualification],
+            ['totalExperienceMonths', L('totalExperienceMonths', 'Experience'), c.totalExperienceMonths === null ? '—' : `${Math.floor(c.totalExperienceMonths / 12)}y ${c.totalExperienceMonths % 12}m`, c.totalExperienceMonths],
+            ['noticePeriodDays', L('noticePeriodDays', 'Notice period'), c.noticePeriodDays === null ? '—' : `${c.noticePeriodDays} days`, c.noticePeriodDays],
+          ] as Array<[string, string, string, unknown]>).filter(([k, , , v]) => on(k) || (v !== null && v !== undefined && v !== '')).map(([, label, shown]) => [label, shown] as [string, string]),
           ['Last call', c.lastCalledAt ? `${CALL_LABEL[c.callStatus]}, ${fmtDateTime(c.lastCalledAt)}` : 'Not called yet'],
-          ['Job description', job ? <a key="j" href={`/recruitment/jobs/${job.id}`}>{job.title}</a> : '—'],
-          ['Next follow-up', c.nextFollowUpAt ? fmtDateTime(c.nextFollowUpAt) : '—'], ['Tags', c.tags.join(', ') || '—'],
+          [L('jobRequirementId', 'Job description'), job ? <a key="j" href={`/recruitment/jobs/${job.id}`}>{job.title}</a> : '—'],
+          [L('nextFollowUpAt', 'Next follow-up'), c.nextFollowUpAt ? fmtDateTime(c.nextFollowUpAt) : '—'], ['Tags', c.tags.join(', ') || '—'],
           ...(c.currentCtc !== undefined ? [['Current CTC (yearly)', c.currentCtc ? inr(c.currentCtc) : '—'] as [string, string], ['Expected CTC (yearly)', c.expectedCtc ? inr(c.expectedCtc) : '—'] as [string, string]] : []),
           ...(c.closureReason ? [['Closed because', c.closureReason] as [string, string]] : []),
         ]} />
@@ -61,8 +70,13 @@ async function Overview({ c, back }: { c: CandidateView; back: string }) {
       {update && !c.archived && (
         <Card title="Edit">
           <ActionForm method="PATCH" path={p} back={back} ok="Candidate updated" button="Save" values={{ 'n:version': String(c.version) }} fields={[
-            { name: 's:firstName', label: 'First name', value: c.firstName, required: true }, { name: 's:lastName', label: 'Last name', value: c.lastName ?? '' }, { name: 'z:email', label: 'Email', kind: 'email', value: c.email ?? '' }, { name: 'z:phone', label: 'Phone', kind: 'tel', value: c.phone ?? '' },
-            { name: 's:city', label: 'City', value: c.city ?? '' }, { name: 's:roleTitle', label: 'Role', value: c.roleTitle ?? '' }, { name: 'n:noticePeriodDays', label: 'Notice period (days)', kind: 'number', value: c.noticePeriodDays },
+            ...([
+              ['firstName', { name: 's:firstName', label: L('firstName', 'First name'), value: c.firstName, required: true }], ['lastName', { name: 's:lastName', label: L('lastName', 'Last name'), value: c.lastName ?? '' }],
+              ['email', { name: 'z:email', label: L('email', 'Email'), kind: 'email', value: c.email ?? '' }], ['phone', { name: 'z:phone', label: L('phone', 'Phone'), kind: 'tel', value: c.phone ?? '' }],
+              ['city', { name: 's:city', label: L('city', 'Location'), value: c.city ?? '' }], ['roleTitle', { name: 's:roleTitle', label: L('roleTitle', 'Profile / role'), value: c.roleTitle ?? '' }],
+              ['skills', { name: 'l:skills', label: L('skills', 'Skills'), value: c.skills.join(', '), hint: 'Separate with commas.' }], ['qualification', { name: 's:qualification', label: L('qualification', 'Qualification'), value: c.qualification ?? '' }],
+              ['noticePeriodDays', { name: 'n:noticePeriodDays', label: `${L('noticePeriodDays', 'Notice period')} (days)`, kind: 'number', value: c.noticePeriodDays }],
+            ] as Array<[string, FieldSpec]>).filter(([k]) => on(k)).map(([k, f]) => ({ ...f, required: f.required || must(k) })),
             { name: 'd:availableFrom', label: 'Available from', kind: 'date', value: c.availableFrom },
           ]} />
         </Card>

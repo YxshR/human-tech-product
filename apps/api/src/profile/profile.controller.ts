@@ -31,6 +31,8 @@ export class ProfileController {
   async bank(@Req() req: Request, @Param('id', uuidParam) id: string) { return { data: await this.svc.listBank(req.auth!, id) }; }
   @Post('employees/:id/bank') @HttpCode(201) @RequirePermission('employee.update_bank')
   async addBank(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.addBank(req.auth!, id, body) }; }
+  @Get('bank-details/pending') @RequirePermission('employee.verify_bank')
+  async pendingBank(@Req() req: Request) { return { data: await this.svc.pendingBankQueue(req.auth!) }; }
   @Post('bank-details/:id/verify') @HttpCode(200) @RequirePermission('employee.verify_bank')
   async verifyBank(@Req() req: Request, @Param('id', uuidParam) id: string, @Body() body: unknown) { return { data: await this.svc.reviewBank(req.auth!, id, 'verify', body) }; }
   @Post('bank-details/:id/reject') @HttpCode(200) @RequirePermission('employee.verify_bank')

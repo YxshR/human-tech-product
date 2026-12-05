@@ -35,7 +35,7 @@ export function NewForm({ action, branches, departments, types }: { action: (pre
         {input('workEmail', 'Work email', { type: 'email', placeholder: 'name@company.com', autoComplete: 'off' }, 'Used to match their sign-in later. You can leave it empty for now.')}
         <div className="form-sec">Where and how they work</div>
         {select('branchId', 'Branch', branches, true)}
-        {select('departmentId', 'Department', departments)}
+        {select('departmentId', 'Team (department)', departments)}
         {select('employmentType', 'Employment type', types)}
         {input('joinedAt', 'Joining date', { type: 'date' })}
         <div className="form-actions"><button className="btn primary" disabled={pending} aria-busy={pending}>{pending && <i className="spin" aria-hidden="true" />}{pending ? 'Saving…' : 'Create employee'}</button><Link className="btn ghost" href="/employees">Cancel</Link></div>

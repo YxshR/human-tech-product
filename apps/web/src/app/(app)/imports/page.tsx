@@ -19,6 +19,7 @@ export default async function Imports({ searchParams }: PageProps) {
               <dl className="changes" style={{ marginBottom: 16 }}>
                 <div><dt>Columns you must have</dt><dd><code>{IMPORT_COLUMNS[t].required.join(', ')}</code></dd></div>
                 <div><dt>Columns you may add</dt><dd><code>{IMPORT_COLUMNS[t].optional.join(', ')}</code></dd></div>
+                {t === 'candidates' && <div><dt>Required by your company</dt><dd>If an administrator made a calling sheet field required (for example phone or location) and the file has a column for it, every row must fill it in. Rows that do not are listed for you to fix.</dd></div>}
                 <div><dt>Size</dt><dd>Up to 2,000 rows per file. The first row must be the column names.</dd></div>
               </dl>
               <div className="grid2" style={{ marginBottom: 0 }}>
