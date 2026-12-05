@@ -14,14 +14,13 @@ import { tenantToday } from '../common/employee-access';
 import { checkCustomValue } from '../platform/settings.service';
 import { recordPolicyIncentive, recordRuleRewards } from './incentive-policy';
 import { notify } from '../common/notify';
+import { normalisePhone } from '../common/phone';
 
 const ctxOf = (a: RequestAuth, reason?: string) => ({ tenantId: a.tenantId, userId: a.userId, reason });
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
 type Row = Record<string, unknown>;
 const invalid = (path: string, message: string) => new ApiError('validation_failed', 422, message, [{ path, message }]);
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-/** Same canonical form the table CHECK expects: digits with an optional leading +. */
-const normalisePhone = (p: string): string => p.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
 
 const CLIENT = `SELECT id, code, name, contact, status FROM clients`;
 const clientView = (r: Row): ClientView => ({ id: r.id as string, code: r.code as string, name: r.name as string, contact: r.contact as Record<string, unknown>, status: r.status as string });

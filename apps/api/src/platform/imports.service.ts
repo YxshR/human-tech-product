@@ -14,11 +14,11 @@ import { AuditService } from '../common/audit';
 import { CsvError, parseCsv, toCsv } from '../common/csv';
 import { ApiError, forbidden, notFound } from '../common/errors';
 import { DocumentsService } from '../files/documents.service';
+import { normalisePhone } from '../common/phone';
 
 const MAX_ROWS = 2000;
 const ctxOf = (a: RequestAuth, reason?: string) => ({ tenantId: a.tenantId, userId: a.userId, reason });
 const invalid = (path: string, message: string) => new ApiError('validation_failed', 422, message, [{ path, message }]);
-const normalisePhone = (p: string): string => p.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
 type Row = Record<string, unknown>;
 interface Parsed { rowNumber: number; raw: Record<string, string>; data: Row | null; errors: string[]; keys: { email: string | null; phone: string | null; workEmail?: string | null } }
 

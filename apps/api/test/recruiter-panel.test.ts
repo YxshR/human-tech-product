@@ -879,3 +879,17 @@ describe('who sees candidates and their salary', () => {
     expect((await call('get', 'rp-mgr', T, '/candidates')).status).toBe(403);
   });
 });
+
+describe('one stored form per phone number', () => {
+  it('an Indian mobile number typed any way is saved as +91 and ten digits, and is caught as a duplicate', async () => {
+    const a = await rec('post', '/candidates', { firstName: 'Phone', phone: '98301 22334' });
+    expect(a.status).toBe(201); expect(a.body.data.phone).toBe('+919830122334');
+    for (const typed of ['+91 98301 22334', '098301-22334', '919830122334']) {
+      expect((await rec('post', '/candidates', { firstName: 'Again', phone: typed })).status).toBe(409);
+    }
+    const abroad = await rec('post', '/candidates', { firstName: 'Abroad', phone: '+44 20 7946 0958' });
+    expect(abroad.body.data.phone).toBe('+442079460958');
+    const edited = await rec('patch', `/candidates/${abroad.body.data.id}`, { phone: '0 98301 55667', version: abroad.body.data.version });
+    expect(edited.body.data.phone).toBe('+919830155667');
+  });
+});

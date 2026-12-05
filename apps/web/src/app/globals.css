@@ -512,3 +512,8 @@ dialog::backdrop { background: rgba(9, 11, 22, .5); backdrop-filter: blur(3px); 
 .rowmenu a { padding: 9px 12px; border-radius: 8px; color: var(--text); font-weight: 540; font-size: 13.5px; } .rowmenu a:hover { text-decoration: none; background: var(--bg-2); }
 #cand-columns { margin: 0 0 16px; }
 @media (max-width: 720px) { .cand-filters-end { margin-left: 0; width: 100%; justify-content: space-between; } .cand-search { max-width: none; } .fsel { flex: 1 1 150px; } .fsel select { max-width: none; width: 100%; } }
+/* Narrow windows: the name stays in view while the wide candidates table scrolls sideways. */
+@media (max-width: 1100px) {
+  .cand-table .cand-namecol { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: 1px 0 0 var(--line); }
+  .cand-table thead th.cand-namecol, .cand-table .scroll.sticky thead th.cand-namecol { z-index: 3; background: var(--brand); }
+}

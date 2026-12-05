@@ -313,3 +313,9 @@ ALTER TABLE notification_broadcasts
 
 -- ---- the candidates screen: the languages a candidate speaks ---------------------------------------------------------
 ALTER TABLE candidates ADD COLUMN languages text[] NOT NULL DEFAULT '{}';
+
+-- ---- candidates: one stored form per Indian mobile number (+91 and ten digits), as the API now saves it ---------------
+-- The duplicate check compares this column, so "9876543210" and "+919876543210" were two different people before.
+UPDATE candidates SET phone_normalized = '+91' || phone_normalized WHERE phone_normalized ~ '^[6-9][0-9]{9}$';
+UPDATE candidates SET phone_normalized = '+91' || substr(phone_normalized, 2) WHERE phone_normalized ~ '^0[6-9][0-9]{9}$';
+UPDATE candidates SET phone_normalized = '+' || phone_normalized WHERE phone_normalized ~ '^91[6-9][0-9]{9}$';

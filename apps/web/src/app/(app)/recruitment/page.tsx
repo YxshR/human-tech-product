@@ -27,9 +27,12 @@ const many = (sp: Sp, key: string): string[] => { const v = (sp as Record<string
 
 export default async function Workspace({ searchParams }: PageProps) {
   const sp = await searchParams;
-  const [manage, perf, perfManage] = await Promise.all([can('recruitment.manage'), can('recruiter.read_performance', 'recruiter.manage_performance'), can('recruiter.manage_performance')]);
+  const [manage, perf, perfManage, recruits] = await Promise.all([can('recruitment.manage'), can('recruiter.read_performance', 'recruiter.manage_performance'), can('recruiter.manage_performance'), can('candidate.create')]);
   const tabs: Array<[string, string]> = [
-    ['jds', 'Job descriptions'], ['calling', 'Daily calling'], ['pipeline', 'My candidates'], ['interviews', 'Interviews'], ['placements', 'My placements'], ['earnings', 'Earnings'],
+    ['jds', 'Job descriptions'], ['calling', 'Daily calling'],
+    // My candidates lists only the person's own candidates, so it is empty for someone who only looks at candidates.
+    ...(recruits ? [['pipeline', 'My candidates'] as [string, string]] : []),
+    ['interviews', 'Interviews'], ['placements', 'My placements'], ['earnings', 'Earnings'],
     ...(manage ? [['clients', 'Clients'] as [string, string]] : []), ...(perf ? [['team', 'Team'] as [string, string]] : []),
   ];
   const legacy: Record<string, string> = { candidates: 'calling', jobs: 'jds' };
@@ -336,7 +339,7 @@ async function Calling({ sp }: { sp: Sp }) {
           ...(bulk ? [{ h: '', tight: true, head: <SelectAll />, c: (c: CandidateView) => <RowCheck id={c.id} name={fullName(c)} /> }] : []),
           // The date leads the row when it is the first column chosen, as on a paper calling sheet.
           ...(columns[0] === 'addedAt' ? [{ h: colLabel('addedAt'), c: (c: CandidateView) => cell(c, 'addedAt') }] : []),
-          { h: field.get('firstName')?.label === 'First name' || !field.get('firstName') ? 'Name' : field.get('firstName')!.label, c: (c) => <div className="stack"><Link className="cand-name" href={`/recruitment/candidates/${c.id}`}>{fullName(c)}</Link><span className="muted small">{c.candidateCode}</span></div> },
+          { h: field.get('firstName')?.label === 'First name' || !field.get('firstName') ? 'Name' : field.get('firstName')!.label, className: 'cand-namecol', c: (c) => <div className="stack"><Link className="cand-name" href={`/recruitment/candidates/${c.id}`}>{fullName(c)}</Link><span className="muted small">{c.candidateCode}</span></div> },
           ...columns.filter((k) => k !== 'addedAt' || columns[0] !== 'addedAt').map((k) => ({ h: colLabel(k), c: (c: CandidateView) => cell(c, k) })),
           { h: '', head: <ColumnsButton />, c: (c) => <RowMenu label={`Actions for ${fullName(c)}`} items={[
             { href: `/recruitment/candidates/${c.id}`, label: 'Open candidate' },

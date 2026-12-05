@@ -98,7 +98,7 @@ describe('candidates', () => {
     expect((await rc('patch', `/candidates/${ids.sita}`, { version: 1, email: null })).status).toBe(422);                      // would leave no contact
     expect((await rc('patch', `/candidates/${ids.sita}`, { version: 1 })).status).toBe(422);
     const u = await rc('patch', `/candidates/${ids.sita}`, { version: 1, city: 'Chennai', phone: '98 1234 5678', tags: ['QA'], noticePeriodDays: 45 });
-    expect(u.status).toBe(200); expect(u.body.data).toMatchObject({ city: 'Chennai', phone: '9812345678', tags: ['qa'], noticePeriodDays: 45, version: 2, email: 'sita@example.com' });
+    expect(u.status).toBe(200); expect(u.body.data).toMatchObject({ city: 'Chennai', phone: '+919812345678', tags: ['qa'], noticePeriodDays: 45, version: 2, email: 'sita@example.com' });
     await rc('patch', `/candidates/${ids.sita}`, { version: 2, totalExperienceMonths: 24 });
     expect((await rc('patch', `/candidates/${ids.sita}`, { version: 3, relevantExperienceMonths: 36 })).status).toBe(422);
   });
@@ -191,7 +191,7 @@ describe('conversion to employee', () => {
     const r = await rc('post', `/candidates/${c.id}/convert`, { ...body, workEmail: 'Joiner@Corp.com' });
     expect(r.status).toBe(201); expect(r.body.data.candidate).toMatchObject({ stage: 'joined', convertedEmployeeId: r.body.data.employeeId });
     const emp = (await w.admin.query(`SELECT employee_number, first_name, last_name, personal_email, work_email, phone, employment_status, to_char(joined_at,'YYYY-MM-DD') j, branch_id FROM employees WHERE id=$1`, [r.body.data.employeeId])).rows[0];
-    expect(emp).toMatchObject({ employee_number: r.body.data.employeeNumber, first_name: 'Joiner', last_name: 'One', personal_email: 'joiner@example.com', work_email: 'joiner@corp.com', phone: '9000000001', employment_status: 'onboarding', j: '2026-11-01', branch_id: T.branch });
+    expect(emp).toMatchObject({ employee_number: r.body.data.employeeNumber, first_name: 'Joiner', last_name: 'One', personal_email: 'joiner@example.com', work_email: 'joiner@corp.com', phone: '+919000000001', employment_status: 'onboarding', j: '2026-11-01', branch_id: T.branch });
     expect((await rc('post', `/candidates/${c.id}/convert`, body)).status).toBe(409);
     expect((await rc('patch', `/candidates/${c.id}`, { version: r.body.data.candidate.version, city: 'X' })).status).toBe(409);
     expect((await rc('post', `/candidates/${c.id}/archive`)).status).toBe(409);

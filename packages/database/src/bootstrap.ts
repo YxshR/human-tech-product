@@ -27,6 +27,9 @@ export async function bootstrapRoles(opts: BootstrapOptions): Promise<void> {
   const admin = new Client({ connectionString: opts.adminUrl });
   await admin.connect();
   try {
+    // Roles belong to the whole server, so two runs at once (the API and worker test suites start together) would
+    // collide on the same rows. Each run waits its turn; the lock ends with the connection.
+    await admin.query('SELECT pg_advisory_lock(7310421)');
     for (const role of ROLES) {
       const exists = await admin.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role.name]);
       const pw = opts[role.pw].replace(/'/g, "''");
