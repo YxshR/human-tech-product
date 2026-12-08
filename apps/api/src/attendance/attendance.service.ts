@@ -251,6 +251,8 @@ export class AttendanceService {
     return this.db.run(ctxOf(a, b.reason), async (c) => {
       const e = await this.loadEmployee(c, a, b.employeeId);
       this.assertCan(a, 'attendance.mark', e);
+      // Marking is final (approved at once), so nobody marks their own days: they request a correction instead.
+      if (e.user_id && e.user_id === a.userId) throw forbidden('You cannot mark your own attendance. Request a correction instead');
       const today = await this.today(c, a.tenantId);
       if (b.workDate > today) throw new ApiError('validation_failed', 422, 'Attendance cannot be marked for a future date', [{ path: 'workDate', message: 'in the future' }]);
       const cur = await this.existingDay(c, a.tenantId, b.employeeId, b.workDate, true);
@@ -272,20 +274,29 @@ export class AttendanceService {
       const policy = await this.activePolicy(c, a.tenantId, today);
       if (!policy?.row.allowEmployeeCheckin) throw new ApiError('invalid_state', 409, 'Self check-in is not enabled for your company');
       await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 3))', [`${a.tenantId}${employeeId}`]);
-      const cur = await this.existingDay(c, a.tenantId, employeeId, today, true);
+      const now = new Date();
+      let workDate = today;
+      let cur = await this.existingDay(c, a.tenantId, employeeId, today, true);
+      if (type === 'check_out' && !cur?.check_in_at) {
+        // Night shifts: a check-out after midnight, with no check-in today, closes yesterday's open check-in
+        // (the same rule as punches imported from a device). Only within 24 hours of that check-in.
+        const yesterday = (await c.query<{ d: string }>(`SELECT to_char($1::date - 1,'YYYY-MM-DD') AS d`, [today])).rows[0]!.d;
+        const prev = await this.existingDay(c, a.tenantId, employeeId, yesterday, true);
+        if (prev?.check_in_at && !prev.check_out_at && now.getTime() - prev.check_in_at.getTime() < 24 * 3_600_000) { workDate = yesterday; cur = prev; }
+      }
+      const day = workDate === today ? 'Today' : 'Yesterday';
       if (cur && cur.attendance_status !== 'present' && cur.attendance_status !== 'not_marked' && cur.attendance_status !== 'work_from_home') {
-        throw new ApiError('invalid_state', 409, `Today is already recorded as ${cur.attendance_status.replace('_', ' ')}`);
+        throw new ApiError('invalid_state', 409, `${day} is already recorded as ${cur.attendance_status.replace('_', ' ')}`);
       }
       if (type === 'check_in' && cur?.check_in_at) throw new ApiError('invalid_state', 409, cur.check_out_at ? 'You have already completed today' : 'You are already checked in');
       if (type === 'check_out' && (!cur?.check_in_at || cur.check_out_at)) throw new ApiError('invalid_state', 409, cur?.check_out_at ? 'You have already checked out today' : 'Check in first');
-      const now = new Date();
-      const key = `self:${employeeId}:${today}:${type}:${idempotencyKey ?? 'auto'}`;
+      const key = `self:${employeeId}:${workDate}:${type}:${idempotencyKey ?? 'auto'}`;
       const ins = await c.query(
         `INSERT INTO attendance_events (tenant_id, employee_id, event_type, occurred_at, source, idempotency_key, created_by) VALUES ($1,$2,$3,$4,'employee_checkin',$5,$6)
          ON CONFLICT (tenant_id, idempotency_key) DO NOTHING RETURNING id`, [a.tenantId, employeeId, type, now, key, a.userId]);
-      if (!ins.rowCount) return dayView((await c.query<DayRow>(`${DAY_SELECT} WHERE d.tenant_id=$1 AND d.employee_id=$2 AND d.work_date=$3`, [a.tenantId, employeeId, today])).rows[0]!);
+      if (!ins.rowCount) return dayView((await c.query<DayRow>(`${DAY_SELECT} WHERE d.tenant_id=$1 AND d.employee_id=$2 AND d.work_date=$3`, [a.tenantId, employeeId, workDate])).rows[0]!);
       const out = await this.saveDay(c, a, {
-        employeeId, workDate: today, checkIn: type === 'check_in' ? now : cur?.check_in_at ?? null, checkOut: type === 'check_out' ? now : null,
+        employeeId, workDate, checkIn: type === 'check_in' ? now : cur?.check_in_at ?? null, checkOut: type === 'check_out' ? now : null,
         closed: type === 'check_out', source: 'employee_checkin', approval: 'approved',
       });
       await this.audit.record(c, a, `attendance.${type}`, 'attendance_days', out.id, null, { at: now.toISOString() });
@@ -508,8 +519,13 @@ export class AttendanceService {
       const e = await this.loadEmployee(c, a, empId).catch(() => null);
       if (!e || !this.canView(a, e)) throw notFound('employee');
       const first = `${q.month}-01`;
+      const today = await this.today(c, a.tenantId);
+      // Unpaid days count only days that have passed: the rest of the current month has not happened yet. Today is
+      // counted once something is recorded for it (a check-in), not before.
       const r = (await c.query(
-        `WITH m AS (SELECT $3::date AS s, (date_trunc('month', $3::date) + interval '1 month - 1 day')::date AS e),
+        `WITH m AS (SELECT $3::date AS s, LEAST((date_trunc('month', $3::date) + interval '1 month - 1 day')::date,
+                                                CASE WHEN EXISTS (SELECT 1 FROM attendance_days WHERE tenant_id=$1 AND employee_id=$2 AND work_date=$4::date)
+                                                     THEN $4::date ELSE $4::date - 1 END) AS e),
               emp AS (SELECT GREATEST(COALESCE(joined_at, (SELECT s FROM m)), (SELECT s FROM m)) AS from_d FROM employees WHERE tenant_id=$1 AND id=$2),
               d AS (SELECT * FROM attendance_days WHERE tenant_id=$1 AND employee_id=$2 AND work_date BETWEEN (SELECT s FROM m) AND (SELECT e FROM m))
          SELECT count(*) FILTER (WHERE attendance_status='present')::int present, count(*) FILTER (WHERE attendance_status='half_day')::int half,
@@ -517,8 +533,8 @@ export class AttendanceService {
                 count(*) FILTER (WHERE attendance_status='holiday')::int holiday, count(*) FILTER (WHERE attendance_status='weekly_off')::int off,
                 count(*) FILTER (WHERE attendance_status='work_from_home')::int wfh, count(*) FILTER (WHERE attendance_status='not_marked')::int nm,
                 count(*) FILTER (WHERE late_minutes > 0)::int late, COALESCE(sum(overtime_minutes),0)::int ot, COALESCE(sum(paid_day_fraction),0)::numeric AS paid,
-                ((SELECT e FROM m) - (SELECT from_d FROM emp) + 1)::int AS span
-           FROM d`, [a.tenantId, empId, first])).rows[0]!;
+                GREATEST(0, (SELECT e FROM m) - (SELECT from_d FROM emp) + 1)::int AS span
+           FROM d`, [a.tenantId, empId, first, today])).rows[0]!;
       const pol = await this.activePolicy(c, a.tenantId, first);
       const deduction = lateDeductionDays(r.late, pol?.row.lateMarksPerHalfDay);
       const paid = Math.max(0, Number(r.paid) - deduction);

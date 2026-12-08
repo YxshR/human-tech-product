@@ -22,7 +22,7 @@ export async function issueLoginCode(_prev: LoginCodeState, fd: FormData): Promi
     return { ok: true, email: r.data.email, code: r.data.code, expiresAt: r.data.expiresAt, reset };
   } catch (e) {
     if (e instanceof ApiFailure) {
-      if (e.code === 'mfa_required') return { ok: false, error: 'Giving someone more than the Employee role needs two-step verification. Enter a code from your authenticator app on the Verify page (Settings → Two-step sign-in sets it up), then try again.' };
+      if (e.code === 'mfa_required') return { ok: false, error: 'Giving someone more than the Employee role needs two-step verification. Turn it on under your name (top right) → Settings → Two-step sign-in, or enter a code at /verify if it is already on, then try again.' };
       if (e.status === 403) return { ok: false, error: e.message || 'Your role does not allow this.' };
       if (e.status === 422) return { ok: false, error: e.fields?.some((f) => f.path === 'email') ? 'Enter a valid e-mail address.' : (e.fields?.[0]?.message ?? e.message) };
       if (e.status >= 500) return { ok: false, error: 'Something went wrong on our side and no code was created. Please try again.' };

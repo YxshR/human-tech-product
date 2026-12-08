@@ -77,7 +77,12 @@ export class AuthGuard implements CanActivate {
       const created = await this.db.pool.query<{ id: string }>(
         'SELECT app.upsert_user_from_identity($1,$2,$3,$4) AS id',
         [token.subject, token.email, token.name, token.emailVerified],
-      );
+      ).catch((e: { code?: string }) => {
+        // The e-mail already belongs to another Convoy account (usually one made with a login code and a password).
+        // Accounts are never merged by e-mail alone (that would let anyone with the address take the account over).
+        if (e.code === '23505') throw new ApiError('conflict', 409, 'This e-mail address already has a Convoy sign-in with a password. Sign in with your e-mail and password instead.');
+        throw e;
+      });
       id = created.rows[0]!.id;
       status = 'active';
     }

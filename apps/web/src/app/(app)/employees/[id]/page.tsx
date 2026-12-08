@@ -1,6 +1,6 @@
 
 import {
-  DOCUMENT_TYPES, GENDERS, IDENTIFIER_PATTERNS, IDENTIFIER_TYPES, MARITAL, EMPLOYMENT_TYPES,
+  DOCUMENT_TYPES, EXIT_TRANSITIONS, GENDERS, IDENTIFIER_PATTERNS, IDENTIFIER_TYPES, MARITAL, EMPLOYMENT_TYPES,
   type BankView, type BranchView, type InvitationView, type RoleView, type DocumentView, type EmergencyContactView, type EmployeeView, type ExitView, type IdentifierView, type OrgItemView, type PersonalView, type TaskView,
 } from '@convoy/contracts';
 import { uploadDocument } from '@/lib/actions';
@@ -8,6 +8,8 @@ import { can, load, loadOr404, loadPaged, options, type PageProps } from '@/lib/
 import { ActionButton, ActionForm, Callout, Card, Details, Empty, Fields, KV, Page, Pill, Table, Tabs, dash, fmtDate, fmtDateTime, humanize, type FieldSpec, NoAccess } from '@/components/ui';
 import { SubmitButton } from '@/components/submit-button';
 import { LoginCodePanel } from '@/components/login-code';
+import { TwoStepNotice } from '@/components/two-step-notice';
+import Link from 'next/link';
 import { SalaryTab, LeaveTab } from './more-tabs';
 import { CustomTab } from './custom-tab';
 import { AssetsCard, DOC_LABEL, EducationCard, EmploymentCard, ProfilePhoto } from '@/components/profile-sections';
@@ -33,7 +35,7 @@ export default async function EmployeePage({ params, searchParams }: PageProps<{
       {tab === 'documents' && <Documents id={id} back={back} />}
       {tab === 'assets' && <AssetsCard employeeId={id} back={back} self={false} />}
       {tab === 'background' && <Background id={id} back={back} docs={docs} />}
-      {tab === 'onboarding' && <Onboarding id={id} back={back} status={e.employmentStatus} />}
+      {tab === 'onboarding' && <Onboarding id={id} back={back} status={e.employmentStatus} hasJoinDate={!!e.joinedAt} />}
       {tab === 'custom' && <CustomTab kind="employees" id={id} back={back} />}
       {tab === 'salary' && <SalaryTab id={id} back={back} />}
       {tab === 'leave' && <LeaveTab id={id} back={back} />}
@@ -43,11 +45,14 @@ export default async function EmployeePage({ params, searchParams }: PageProps<{
 
 async function Overview({ e, back }: { e: EmployeeView; back: string }) {
   const edit = await can('employee.update'); const archive = await can('employee.archive'); const manageLogin = await can('user.manage'); const issueLogin = await can('employee.issue_login');
-  const users = manageLogin || issueLogin ? ((await load<Array<{ userId: string; email: string; status: string; employeeId: string | null }>>('/access/users')) ?? []) : [];
+  const users = manageLogin || issueLogin ? ((await load<Array<{ userId: string; email: string; status: string; employeeId: string | null; roleKeys?: string[] }>>('/access/users')) ?? []) : [];
   const linked = users.find((u) => u.employeeId === e.id);
   const waiting = issueLogin ? ((await load<InvitationView[]>('/access/invitations')) ?? []).find((i) => i.employeeId === e.id && i.status === 'pending' && i.kind !== 'link') : undefined;
   // Choosing a role other than Employee is a grant of power: only people who manage roles are offered it.
-  const roleChoices = issueLogin && (await can('role.manage')) ? ((await load<RoleView[]>('/access/roles')) ?? []).map((r) => [r.key, r.name] as [string, string]) : undefined;
+  const canManageRoles = await can('role.manage');
+  const allRoles = canManageRoles || linked ? ((await load<RoleView[]>('/access/roles')) ?? []) : [];
+  const roleNames = new Map(allRoles.map((r) => [r.key, r.name]));
+  const roleChoices = issueLogin && canManageRoles ? allRoles.map((r) => [r.key, r.name] as [string, string]) : undefined;
   const fullName = `${e.firstName} ${e.lastName ?? ''}`.trim();
   const appUrl = process.env.APP_URL ?? '';
   const branches = (await load<BranchView[]>('/branches')) ?? []; const departments = (await load<OrgItemView[]>('/org/departments')) ?? []; const designations = (await load<OrgItemView[]>('/org/designations')) ?? [];
@@ -74,7 +79,10 @@ async function Overview({ e, back }: { e: EmployeeView; back: string }) {
         <Card title="Sign-in" desc={linked ? `${e.firstName} can sign in and see their own profile, attendance, leave and payslips.` : `Give ${e.firstName} a way to sign in. They will see their own profile, attendance, leave and payslips: nobody else's.`}>
           {linked ? (
             <>
-              <Callout tone="ok"><p>{e.firstName} signs in with <strong>{linked.email}</strong>.</p></Callout>
+              <Callout tone="ok">
+                <p>{e.firstName} signs in with <strong>{linked.email}</strong>{linked.roleKeys?.length ? <> as <strong>{linked.roleKeys.map((k) => roleNames.get(k) ?? humanize(k)).join(', ')}</strong></> : null}.</p>
+                {canManageRoles && <p className="muted">To let {e.firstName} do more (for example add employees as HR Admin), change their roles in <Link href="/access?tab=users">Users &amp; roles</Link>.</p>}
+              </Callout>
               {waiting && <Callout tone="warn" title="A password reset code is waiting to be used"><p>It stops working on {fmtDateTime(waiting.expiresAt)}. Creating a new one cancels it.</p></Callout>}
               {issueLogin && (
                 <Details summary={`${e.firstName} forgot their password?`}>
@@ -97,6 +105,7 @@ async function Overview({ e, back }: { e: EmployeeView; back: string }) {
                   <div className="row"><ActionButton path={`/access/login-codes/${waiting.id}/revoke`} back={back} ok="Login code cancelled" button="Cancel this code" tone="danger" confirm={`Cancel the login code for ${waiting.email}? ${e.firstName} will not be able to use it.`} /></div>
                 </Callout>
               )}
+              {roleChoices && <TwoStepNotice back={back} what={`give ${e.firstName} a role other than Employee (such as HR Admin)`} />}
               <LoginCodePanel mode="new" employeeId={e.id} name={e.firstName} defaultEmail={waiting?.email ?? e.workEmail ?? ''} roles={roleChoices} appUrl={appUrl} />
               {manageLogin && users.some((u) => u.status === 'active' && !u.employeeId) && (
                 <Details summary={`${fullName} can already sign in? Link that sign-in instead`}>
@@ -254,7 +263,9 @@ async function Documents({ id, back }: { id: string; back: string }) {
   );
 }
 
-async function Onboarding({ id, back, status }: { id: string; back: string; status: string }) {
+const EXIT_STEPS: Array<[string, string]> = [['notice_period', 'Notice period'], ['clearance', 'Clearance'], ['settlement_pending', 'Settlement pending'], ['completed', 'Completed (employee leaves)'], ['cancelled', 'Cancelled (they stay)']];
+
+async function Onboarding({ id, back, status, hasJoinDate }: { id: string; back: string; status: string; hasJoinDate: boolean }) {
   const tasks = await load<TaskView[]>(`/employees/${id}/onboarding`);
   const exit = await load<ExitView | null>(`/employees/${id}/exit`);
   const manage = await can('onboarding.manage'); const canExit = await can('employee.exit');
@@ -275,7 +286,11 @@ async function Onboarding({ id, back, status }: { id: string; back: string; stat
         {manage && (
           <div className="row" style={{ marginTop: 14 }}>
             <ActionButton path={`/employees/${id}/onboarding/instantiate`} back={back} ok="Checklist created from templates" button="Create checklist from templates" />
-            {status === 'onboarding' && <ActionForm inline path={`/employees/${id}/onboarding/complete`} back={back} ok="Onboarding complete" button="Complete onboarding" tone="primary" fields={[{ name: 's:employmentStatus', label: 'After onboarding they become', kind: 'select', required: true, options: [['active', 'Active'], ['probation', 'On probation']] }]} />}
+            {status === 'onboarding' && <ActionForm inline path={`/employees/${id}/onboarding/complete`} back={back} ok="Onboarding complete" button="Complete onboarding" tone="primary" fields={[
+              { name: 's:employmentStatus', label: 'After onboarding they become', kind: 'select', required: true, options: [['active', 'Active'], ['probation', 'On probation']] },
+              // Onboarding cannot be completed without a joining date; when the record has none, ask for it here.
+              ...(hasJoinDate ? [] : [{ name: 'd:joinedAt', label: 'Joining date', kind: 'date' as const, required: true }]),
+            ]} />}
           </div>
         )}
         {manage && open.length === 0 && tasks && tasks.length > 0 && status === 'onboarding' && <div style={{ marginTop: 14 }}><Callout tone="ok" title="All tasks are done"><p>Choose what they become and press “Complete onboarding”.</p></Callout></div>}
@@ -288,19 +303,25 @@ async function Onboarding({ id, back, status }: { id: string; back: string; stat
             {canExit && exit.status !== 'completed' && exit.status !== 'cancelled' && (
               <Details summary="Update exit">
                 <ActionForm method="PATCH" path={`/exits/${exit.id}`} back={back} ok="Exit updated" button="Save" fields={[
-                  { name: 's:status', label: 'Move to', kind: 'select', options: [['notice_period', 'Notice period'], ['clearance', 'Clearance'], ['settlement_pending', 'Settlement pending'], ['completed', 'Completed (employee leaves)'], ['cancelled', 'Cancelled']] },
+                  // Only the steps the exit can take from where it is now; it goes notice period → clearance → settlement → completed.
+                  { name: 's:status', label: 'Move to', kind: 'select', placeholder: `Keep as ${humanize(exit.status).toLowerCase()}`,
+                    hint: 'An exit goes step by step: notice period, clearance, settlement pending, then completed.',
+                    options: EXIT_STEPS.filter(([v]) => (EXIT_TRANSITIONS[exit.status] ?? []).includes(v)) },
                   { name: 'd:lastWorkingDate', label: 'Last working day', kind: 'date', value: exit.lastWorkingDate }, { name: 's:finalSettlementStatus', label: 'Final settlement', kind: 'select', options: [['not_started', 'Not started'], ['in_progress', 'In progress'], ['paid', 'Paid'], ['not_applicable', 'Not applicable']] },
-                  { name: 'b:revokeAccess', label: 'Remove their sign-in access now', kind: 'checkbox', hint: 'They are signed out immediately and cannot sign back in.' }, { name: 's:reasonNotes', label: 'Notes', kind: 'textarea' },
+                  { name: 'b:revokeAccess', label: 'Remove their sign-in access now', kind: 'checkbox', hint: 'They lose access to this company at once: their next click takes them out, and they cannot come back in unless someone restores them under Users & roles.' }, { name: 's:reasonNotes', label: 'Notes', kind: 'textarea' },
                 ]} />
               </Details>
             )}
           </>
-        ) : canExit && status !== 'archived' ? (
+        ) : canExit && status === 'onboarding' ? (
+          <Empty icon="logout" title="Not yet joined">An exit is for someone who has joined. Complete onboarding first, or, if they will not join after all, archive them on the <a href={`/employees/${id}?tab=overview`}>Overview</a> tab.</Empty>
+        ) : canExit && ['active', 'probation', 'on_notice'].includes(status) ? (
           <ActionForm path={`/employees/${id}/exit`} back={back} ok="Exit started" button="Start exit" tone="danger" confirm="Start the exit process for this person?" fields={[
             { name: 'd:resignationDate', label: 'Resignation date', kind: 'date' }, { name: 'd:lastWorkingDate', label: 'Last working day', kind: 'date', required: true },
             { name: 's:reasonCode', label: 'Reason', hint: 'e.g. resignation, termination, retirement' }, { name: 's:reasonNotes', label: 'Notes', kind: 'textarea' }, { name: 'b:createTasks', label: 'Create the leaving checklist from templates', kind: 'checkbox', value: true },
           ]} />
-        ) : <Empty icon="logout" title="No exit in progress">This person is not leaving.</Empty>}
+        ) : ['exited', 'archived'].includes(status) ? <Empty icon="logout" title="No longer with the company">This person has {status === 'archived' ? 'been archived' : 'left'}. Their records are kept.</Empty>
+          : <Empty icon="logout" title="No exit in progress">This person is not leaving.</Empty>}
       </Card>
     </>
   );

@@ -14,15 +14,15 @@ export async function GET(req: NextRequest) {
   if (!token || !tenant || q.length < 2) return NextResponse.json(empty, { headers: { 'Cache-Control': 'private, no-store' } });
   const base = env('API_URL').replace(/\/$/, '');
   const headers = { Authorization: `Bearer ${token}`, 'X-Tenant-Id': tenant, Accept: 'application/json' };
-  const get = async <T>(path: string): Promise<T[]> => {
+  const get = async <T>(path: string, extra = ''): Promise<T[]> => {
     try {
-      const r = await fetch(`${base}${path}?q=${encodeURIComponent(q)}&limit=6`, { headers, cache: 'no-store' });
+      const r = await fetch(`${base}${path}?q=${encodeURIComponent(q)}&limit=6${extra}`, { headers, cache: 'no-store' });
       if (!r.ok) return [];
       return ((await r.json()) as { data?: T[] }).data ?? [];
     } catch { return []; }
   };
   const [emps, cands] = await Promise.all([
-    get<{ id: string; employeeNumber: string; firstName: string; lastName: string | null; employmentStatus: string }>('/employees'),
+    get<{ id: string; employeeNumber: string; firstName: string; lastName: string | null; employmentStatus: string }>('/employees', '&view=all'),   // people who left are still found
     get<{ id: string; candidateCode: string; firstName: string; lastName: string | null; stage: string }>('/candidates'),
   ]);
   return NextResponse.json({

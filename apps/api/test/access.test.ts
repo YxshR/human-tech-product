@@ -44,6 +44,18 @@ describe('invitations', () => {
     const list = await call('get', 'acca-hr', A, '/access/invitations');
     expect(JSON.stringify(list.body)).not.toContain(token);
   });
+  it('inviting with a role beyond Employee needs role.manage and a second factor', async () => {
+    // A custom role that may invite but not manage roles, used by someone without a second factor.
+    const role = await call('post', 'acca-root', A, '/access/roles', { key: 'inviter_only', name: 'Inviter only', permissions: ['user.read', 'user.invite'] }, mfa);
+    expect(role.status).toBe(201);
+    await w.member(A, 'acca-root-boot', 'acca-inviter', ['inviter_only']);
+    const admin = await call('post', 'acca-inviter', A, '/access/invitations', { email: 'boss@example.test', roleKeys: ['company_admin'], branchScope: 'all' }, mfa);
+    expect(admin.status).toBe(403);
+    expect((await call('post', 'acca-inviter', A, '/access/invitations', { email: 'staff@example.test', roleKeys: ['employee'], branchScope: 'all' })).status).toBe(201);
+    const noMfa = await call('post', 'acca-root', A, '/access/invitations', { email: 'boss2@example.test', roleKeys: ['hr_admin'], branchScope: 'all' });
+    expect(noMfa.status).toBe(403);
+    expect(noMfa.body.error?.code ?? noMfa.body.code).toBe('mfa_required');
+  });
   it('duplicate pending invitation => 409; unknown role/branch => 422', async () => {
     expect((await call('post', 'acca-root', A, '/access/invitations', { email: 'newbie@example.test', roleKeys: ['employee'], branchScope: 'all' }, mfa)).status).toBe(409);
     expect((await call('post', 'acca-root', A, '/access/invitations', { email: 'a1@example.test', roleKeys: ['nope'], branchScope: 'all' }, mfa)).status).toBe(422);

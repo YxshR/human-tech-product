@@ -23,7 +23,9 @@ export function buildBody(entries: Iterable<[string, unknown]>): Record<string, 
     });
   };
   const lists = new Map<string, string[]>(); const scopes = new Map<string, string[]>();
+  const multis: string[] = [];
   for (const [name, raw] of entries) {
+    if (name === '_multi' && typeof raw === 'string') { multis.push(raw); continue; }
     if (name.startsWith('_') || typeof raw !== 'string') continue;
     const m = /^([a-z]):(.+)$/.exec(name);
     const type = m ? m[1]! : 's'; const path = m ? m[2]! : name;
@@ -40,6 +42,13 @@ export function buildBody(entries: Iterable<[string, unknown]>): Record<string, 
       case 'j': if (v !== '') { try { put(path, JSON.parse(v)); } catch { throw new FormError(path, 'expected valid JSON'); } } break;
       default: throw new FormError(path, `unknown field type "${type}"`);
     }
+  }
+  // A checkbox group with nothing ticked: an empty list, or 'all' for a branch scope ("tick none to see all branches").
+  for (const name of multis) {
+    const m = /^([la]):(.+)$/.exec(name);
+    if (!m) continue;
+    if (m[1] === 'a' && !scopes.has(m[2]!)) put(m[2]!, 'all');
+    if (m[1] === 'l' && !lists.has(m[2]!)) put(m[2]!, []);
   }
   return prune(body) as Record<string, unknown>;
 }

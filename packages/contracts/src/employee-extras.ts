@@ -62,7 +62,11 @@ export const updateTemplate = z.object({
   title: text(150).optional(), description: z.string().trim().max(500).nullable().optional(), ownerRoleKey: z.string().trim().max(40).nullable().optional(),
   dueOffsetDays: z.number().int().min(-30).max(365).optional(), required: z.boolean().optional(), displayOrder: z.number().int().min(0).max(1000).optional(), active: z.boolean().optional(),
 }).strict();
-export const completeOnboarding = z.object({ employmentStatus: z.enum(['active', 'probation']).default('active') }).strict();
+export const completeOnboarding = z.object({
+  employmentStatus: z.enum(['active', 'probation']).default('active'),
+  /** Their joining date, when the record does not have one yet (it is needed to complete onboarding). */
+  joinedAt: isoDate.optional(),
+}).strict();
 export const instantiateTasks = z.object({ phase: z.enum(['onboarding', 'offboarding']).default('onboarding'), anchorDate: isoDate.optional() }).strict();
 export const updateTask = z.object({
   status: z.enum(['pending', 'in_progress', 'done', 'waived']), waiverReason: z.string().trim().min(5).max(300).optional(), ownerUserId: uuid.nullable().optional(),

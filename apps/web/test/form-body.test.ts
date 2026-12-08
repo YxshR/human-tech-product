@@ -63,3 +63,15 @@ describe('paths', () => {
     expect(withParam('/org?error=x', 'error', 'A b')).toBe('/org?error=A+b');
   });
 });
+
+describe('checkbox groups with nothing ticked', () => {
+  it('a branch scope means all branches, a list means none', () => {
+    expect(body([['s:email', 'a@b.test'], ['_multi', 'a:branchScope'], ['_multi', 'l:roleKeys']])).toEqual({ email: 'a@b.test', branchScope: 'all', roleKeys: [] });
+  });
+  it('ticked boxes still win over the marker', () => {
+    expect(body([['_multi', 'a:scope'], ['a:scope', 'b1'], ['_multi', 'l:roleKeys'], ['l:roleKeys', 'hr_admin']])).toEqual({ scope: ['b1'], roleKeys: ['hr_admin'] });
+  });
+  it('the marker is not sent itself and ignores other field types', () => {
+    expect(body([['_multi', 'i:weeklyOffDays'], ['_multi', 's:x']])).toEqual({});
+  });
+});

@@ -200,6 +200,11 @@ describe('ledger rules', () => {
     expect((await call('post', 'lva-hr', A, '/leave/balances/adjust', { ...body, days: '0' })).status).toBe(422);
     expect((await call('post', 'lva-hr', A, '/leave/balances/adjust', { ...body, days: '-100' })).body.error.code).toBe('insufficient_balance');
   });
+  it('nobody adjusts their own balance', async () => {
+    const r = await call('post', 'lva-dual', A, '/leave/balances/adjust', { employeeId: dualEmp, leaveTypeId: ids.cl, days: '30', effectiveDate: '2030-02-01', reason: 'for me' });
+    expect(r.status).toBe(403);
+    expect(r.body.error.message).toMatch(/your own leave balance/);
+  });
   it('adjust is idempotent per Idempotency-Key', async () => {
     const body = { employeeId: dualEmp, leaveTypeId: ids.cl, days: '2', effectiveDate: '2030-02-01', reason: 'retry-safe' };
     const send = async () => w.h.http().post('/leave/balances/adjust').set({ ...(await w.as('lva-hr', A)), 'Idempotency-Key': 'k-1' }).send(body);
@@ -231,6 +236,25 @@ describe('accrual & year end', () => {
     expect(ye.body.data.lapsed).toBe(2);
     expect((await call('post', 'lvc-hr', C, '/leave/year-end/run', { year: 2031 })).body.data.lapsed).toBe(0);
     expect((await w.admin.query(`SELECT SUM(days_delta)::text s FROM leave_balance_transactions WHERE employee_id=$1`, [e1])).rows[0].s).toBe('1.000');
+  });
+  it('year end: leave already approved for January keeps the run going and is still covered', async () => {
+    const D = await w.tenant('lv-d', 'lvd-root');
+    await w.member(D, 'lvd-root-boot', 'lvd-hr', ['hr_admin']);
+    const e = await w.employee(D, 'lvd-root-boot', null, { name: 'Jan', joined: '2030-01-01' });
+    const other = await w.employee(D, 'lvd-root-boot', null, { name: 'Kim', joined: '2030-01-01' });
+    const t = (await call('post', 'lvd-hr', D, '/leave/types', { code: 'EL', name: 'Earned' })).body.data.id;
+    const p = (await call('post', 'lvd-hr', D, '/leave/policies', { leaveTypeId: t, effectiveFrom: '2030-01-01', accrualFrequency: 'yearly', accrualDays: '0', carryForwardMaxDays: '5' })).body.data.id;
+    await call('post', 'lvd-hr', D, `/leave/policies/${p}/activate`);
+    const adj = (employeeId: string, days: string, effectiveDate: string) =>
+      call('post', 'lvd-hr', D, '/leave/balances/adjust', { employeeId, leaveTypeId: t, days, effectiveDate, reason: 'test ledger' });
+    for (const id of [e, other]) expect((await adj(id, '10', '2031-06-01')).status).toBeLessThan(300);
+    expect((await adj(e, '-8', '2032-01-10')).status).toBeLessThan(300);        // January leave, already approved
+    const ye = await call('post', 'lvd-hr', D, '/leave/year-end/run', { year: 2031 });
+    expect(ye.status).toBeLessThan(300);
+    expect(ye.body.data.lapsed).toBe(2);
+    const sum = async (id: string) => (await w.admin.query(`SELECT SUM(days_delta)::text s FROM leave_balance_transactions WHERE employee_id=$1`, [id])).rows[0].s;
+    expect(await sum(e)).toBe('0.000');        // 10 - 8 - 2: the January leave stays covered
+    expect(await sum(other)).toBe('5.000');    // 10 - 5: the usual cap
   });
   it('only policy managers can run them', async () => {
     expect((await call('post', 'lva-emp', A, '/leave/accrual/run', {})).status).toBe(403);

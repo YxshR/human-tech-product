@@ -19,6 +19,12 @@ export class EmployeesController {
     return { data, page: { nextCursor, limit: q.limit } };
   }
 
+  /** Counts for the Current / Former tabs. Declared before ':id' so 'summary' is not read as an employee id. */
+  @Get('summary') @RequirePermission('employee.read')
+  async summary(@Req() req: Request) {
+    return { data: await this.svc.summary(req.auth!) };
+  }
+
   /** Not gated by employee.read: employees may open their own record (profile.read_own). */
   @Get(':id')
   async get(@Req() req: Request, @Param('id', uuidPipe) id: string) {

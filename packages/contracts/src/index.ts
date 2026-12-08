@@ -11,3 +11,4 @@ export * from './employee-extras';
 export * from './recruitment';
 export * from './platform';
 export * from './signup';
+export * from './permission-labels';

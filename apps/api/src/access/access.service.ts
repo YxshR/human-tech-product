@@ -9,6 +9,7 @@ import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
 import { ApiError, forbidden, notFound } from '../common/errors';
 import { setClause } from '../common/sql';
+import { assertManagerRemains } from '../common/role-managers';
 import { employeeFor } from '../common/employee-access';
 import { loginCodeHash, newLoginCode } from '../auth/local-auth';
 
@@ -69,14 +70,14 @@ export class AccessService {
     return new Map(rows.map((r) => [r.role_key, r.id]));
   }
 
-  /** Never leave a company without anyone who can manage roles. */
-  private async assertManagerRemains(c: PoolClient, tenantId: string): Promise<void> {
-    const n = (await c.query<{ n: number }>(
-      `SELECT count(DISTINCT m.user_id)::int n FROM tenant_memberships m
-         JOIN membership_roles mr ON mr.tenant_id=m.tenant_id AND mr.user_id=m.user_id
-         JOIN role_permissions rp ON rp.tenant_id=mr.tenant_id AND rp.role_id=mr.role_id AND rp.permission_key='role.manage'
-        WHERE m.tenant_id=$1 AND m.status='active'`, [tenantId])).rows[0]!.n;
-    if (n < 1) throw new ApiError('conflict', 409, 'This change would leave the company with nobody who can manage roles');
+  /**
+   * Any role other than Employee is a grant of power. Whether it arrives by e-mail invitation or by login code, giving it
+   * needs `role.manage` and a session with a second factor, exactly like changing someone's roles does.
+   */
+  private assertMayGrant(a: RequestAuth, roleKeys: readonly string[]): void {
+    if (roleKeys.every((k) => k === 'employee')) return;
+    if (!a.permissions.has('role.manage')) throw forbidden('Only someone who manages roles can give a role other than Employee');
+    if (!requireMfaForCritical(a, 'critical').allowed) throw new ApiError('mfa_required', 403, 'Giving a role other than Employee requires multi-factor authentication');
   }
 
   private async assertBranchesBelong(c: PoolClient, tenantId: string, ids: string[]): Promise<void> {
@@ -95,6 +96,7 @@ export class AccessService {
   async invite(a: RequestAuth, body: unknown, idempotencyKey?: string): Promise<{ invitation: InvitationView; token: string }> {
     const b = inviteUser.parse(body);
     this.assertScopeWithin(a, b.branchScope);
+    this.assertMayGrant(a, b.roleKeys);
     const token = randomBytes(32).toString('base64url');
     return this.db.run(ctxOf(a, 'invite user'), async (c) => {
       const ids = await this.roleIds(c, a.tenantId, b.roleKeys);
@@ -134,10 +136,7 @@ export class AccessService {
     const b = issueLoginCode.parse(body);
     const roleKeys = [...new Set(b.roleKeys ?? ['employee'])].sort();
     const selfServiceOnly = roleKeys.length === 1 && roleKeys[0] === 'employee';
-    if (!selfServiceOnly) {
-      if (!a.permissions.has('role.manage')) throw forbidden('Only someone who manages roles can give a role other than Employee');
-      if (!requireMfaForCritical(a, 'critical').allowed) throw new ApiError('mfa_required', 403, 'Giving a role other than Employee requires multi-factor authentication');
-    }
+    this.assertMayGrant(a, roleKeys);
     const code = newLoginCode();
     return this.db.run(ctxOf(a, 'login code issued'), async (c) => {
       const e = await employeeFor(c, a, b.employeeId, 'employee.issue_login', {}, true);
@@ -179,6 +178,12 @@ export class AccessService {
       const u = (await c.query<{ email: string; status: string }>(
         `SELECT u.email_normalized AS email, m.status FROM tenant_memberships m JOIN users u ON u.id=m.user_id WHERE m.tenant_id=$1 AND m.user_id=$2`, [a.tenantId, e.user_id])).rows[0];
       if (!u || u.status !== 'active') throw new ApiError('invalid_state', 409, 'This person\'s access to the company is not active');
+      // One password serves every company the person belongs to. A reset issued here must not open their access to another
+      // company (where they may be an administrator), so it is refused for anyone who belongs elsewhere too. Their own
+      // membership rows are readable in a context scoped to them (policy own_memberships_read).
+      const elsewhere = await this.db.run({ userId: e.user_id }, async (uc) => (await uc.query<{ n: number }>(
+        `SELECT count(*)::int n FROM tenant_memberships WHERE user_id=$1 AND tenant_id<>$2 AND status IN ('active','suspended')`, [e.user_id, a.tenantId])).rows[0]!.n);
+      if (elsewhere > 0) throw new ApiError('invalid_state', 409, 'This person also signs in to another company with the same account, so their password cannot be reset from here. They can ask the administrator of that company, or Convoy support.');
       const roles = (await c.query<{ role_key: string }>(
         'SELECT r.role_key FROM membership_roles mr JOIN roles r ON r.tenant_id=mr.tenant_id AND r.id=mr.role_id WHERE mr.tenant_id=$1 AND mr.user_id=$2', [a.tenantId, e.user_id])).rows.map((r) => r.role_key);
       if (roles.some((k) => k !== 'employee') && !(a.permissions.has('user.manage') && requireMfaForCritical(a, 'critical').allowed)) {
@@ -227,7 +232,7 @@ export class AccessService {
         'SELECT r.role_key FROM membership_roles mr JOIN roles r ON r.tenant_id=mr.tenant_id AND r.id=mr.role_id WHERE mr.tenant_id=$1 AND mr.user_id=$2', [a.tenantId, userId])).rows.map((r) => r.role_key);
       await c.query('DELETE FROM membership_roles WHERE tenant_id=$1 AND user_id=$2 AND role_id <> ALL($3::uuid[])', [a.tenantId, userId, [...wanted.values()]]);
       for (const id of wanted.values()) await c.query('INSERT INTO membership_roles (tenant_id,user_id,role_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [a.tenantId, userId, id]);
-      await this.assertManagerRemains(c, a.tenantId);
+      await assertManagerRemains(c, a.tenantId);
       await this.audit.record(c, a, 'membership.roles', 'tenant_memberships', null, { userId, roleKeys: before.sort() }, { userId, roleKeys: [...b.roleKeys].sort() });
     });
     return (await this.listUsers(a)).find((u) => u.userId === userId)!;
@@ -256,7 +261,7 @@ export class AccessService {
       await c.query('UPDATE tenant_memberships SET status=$3, revoked_at=$4 WHERE tenant_id=$1 AND user_id=$2', [a.tenantId, userId, status, status === 'suspended' ? new Date() : null]);
       if (status === 'suspended') {
         await c.query(`UPDATE user_sessions SET revoked_at=now(), revoked_reason='membership suspended' WHERE user_id=$1 AND revoked_at IS NULL`, [userId]).catch(() => undefined);
-        await this.assertManagerRemains(c, a.tenantId);
+        await assertManagerRemains(c, a.tenantId);
       }
       await this.audit.record(c, a, `membership.${status}`, 'tenant_memberships', null, { userId, status: m.status }, { userId, status });
     });
@@ -299,7 +304,7 @@ export class AccessService {
         await c.query('INSERT INTO role_permissions (tenant_id, role_id, permission_key) SELECT $1,$2,unnest($3::text[]) ON CONFLICT DO NOTHING', [a.tenantId, id, permissions]);
         // Holders' cached grants are stale now.
         await c.query('UPDATE tenant_memberships SET permission_version = permission_version + 1 WHERE tenant_id=$1 AND user_id IN (SELECT user_id FROM membership_roles WHERE tenant_id=$1 AND role_id=$2)', [a.tenantId, id]);
-        await this.assertManagerRemains(c, a.tenantId);
+        await assertManagerRemains(c, a.tenantId);
       }
       await this.audit.record(c, a, 'role.update', 'roles', id, { name: cur.name }, { name: b.name ?? cur.name, permissions });
     });

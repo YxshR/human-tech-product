@@ -201,6 +201,8 @@ function Field({ f }: { f: FieldSpec }) {
     return (
       <fieldset className="field full">
         <legend>{f.label}{f.required && <Req />}</legend>
+        {/* With nothing ticked the browser sends no value at all; this marker lets buildBody send "none" (or "all" for a: scopes). */}
+        <input type="hidden" name="_multi" value={f.name} />
         {opts.length === 0 ? <span className="hint">Nothing to choose from yet.</span> : (
           <div className="checks">{opts.map(([v, l]) => <label key={v}><input type="checkbox" name={f.name} value={v} defaultChecked={chosen.has(v)} />{l}</label>)}</div>
         )}

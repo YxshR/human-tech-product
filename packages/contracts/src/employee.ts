@@ -56,9 +56,16 @@ export const employeeView = z.object({
 });
 export type EmployeeView = z.infer<typeof employeeView>;
 
+/** People who still work here, and people who have left (exited) or were archived. */
+export const CURRENT_EMPLOYMENT_STATUSES = ['onboarding', 'active', 'probation', 'on_notice'] as const;
+export const FORMER_EMPLOYMENT_STATUSES = ['exited', 'archived'] as const;
+export const EMPLOYEE_VIEWS = ['current', 'former', 'all'] as const;
+
 export const employeeListQuery = z.object({
   q: z.string().trim().max(100).optional(),
   status: z.enum(EMPLOYMENT_STATUSES).optional(),
+  /** Which group to list when no single status is asked for. Defaults to current employees. */
+  view: z.enum(EMPLOYEE_VIEWS).default('current'),
   branchId: uuid.optional(),
   cursor: z.string().max(512).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),

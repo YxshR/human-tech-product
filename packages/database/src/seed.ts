@@ -32,14 +32,20 @@ export async function seedSystemRoles(pool: Pool, tenantId: string): Promise<voi
 export async function seedSystemRolesIn(c: PoolClient, tenantId: string): Promise<void> {
   for (const roleKey of ROLE_KEYS) {
     const def = ROLES[roleKey];
+    // Only a built-in role is brought up to date. A company's own role that happens to use a key a later version
+    // made built-in keeps its name and permissions: its holders must not gain or lose access behind anyone's back.
     const { rows } = await c.query<{ id: string }>(
       `INSERT INTO roles (tenant_id, role_key, name, is_system_role)
          VALUES ($1,$2,$3,true)
-         ON CONFLICT (tenant_id, role_key) DO UPDATE SET name = EXCLUDED.name
+         ON CONFLICT (tenant_id, role_key) DO UPDATE SET name = EXCLUDED.name WHERE roles.is_system_role
          RETURNING id`,
       [tenantId, roleKey, def.name],
     );
-    const roleId = rows[0]!.id;
+    if (!rows[0]) {
+      console.warn(`[seed] company ${tenantId}: its own role "${roleKey}" uses the key of a built-in role; left unchanged and the built-in role is not added`);
+      continue;
+    }
+    const roleId = rows[0].id;
     await c.query(
       `INSERT INTO role_permissions (tenant_id, role_id, permission_key)
          SELECT $1, $2, unnest($3::text[]) ON CONFLICT DO NOTHING`,

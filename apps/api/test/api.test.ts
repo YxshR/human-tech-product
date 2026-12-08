@@ -154,6 +154,26 @@ describe('employees', () => {
     expect(r.body.data.employeeNumber).toBeTruthy();
     expect(r.body.data.phone).toBe('+919876543210'); // HR has employee.read_sensitive
   });
+  it('refuses a second employee with the same work email, on create and on update', async () => {
+    const t = await admin();
+    const dup = await h.http().post('/employees').set(H(t, A.id)).send({ firstName: 'Copy', branchId: A.branch, workEmail: 'Asha@ACME.test' });
+    expect(dup.status).toBe(409);
+    expect(dup.body.error.message).toContain('already has this work email');
+    const other = (await h.http().post('/employees').set(H(t, A.id)).send({ firstName: 'Other', branchId: A.branch, workEmail: 'other@acme.test' })).body.data;
+    expect((await h.http().patch(`/employees/${other.id}`).set(H(t, A.id)).send({ version: other.version, workEmail: 'asha@acme.test' })).status).toBe(409);
+    // Saving a record with its own unchanged email is fine.
+    expect((await h.http().patch(`/employees/${other.id}`).set(H(t, A.id)).send({ version: other.version, workEmail: 'other@acme.test' })).status).toBe(200);
+    // Records that already shared an address before this rule can still be edited (the form re-sends the email).
+    const setEmail = (email: string) => withContext(app, { tenantId: A.id, userId: users['acme-root']! }, (c) => c.query(`UPDATE employees SET work_email=$2 WHERE id=$1`, [other.id, email]));
+    await setEmail('asha@acme.test');
+    const cur = (await h.http().get(`/employees/${other.id}`).set(H(t, A.id))).body.data;
+    expect((await h.http().patch(`/employees/${other.id}`).set(H(t, A.id)).send({ version: cur.version, workEmail: 'asha@acme.test', lastName: 'Kept' })).status).toBe(200);
+    await setEmail('other@acme.test');
+    // Someone who has left does not block the address: a rehire can be added again.
+    const left = (await h.http().post('/employees').set(H(t, A.id)).send({ firstName: 'Leaver', branchId: A.branch, workEmail: 'leaver@acme.test' })).body.data.id;
+    expect((await h.http().post(`/employees/${left}/archive`).set(H(t, A.id))).status).toBe(200);
+    expect((await h.http().post('/employees').set(H(t, A.id)).send({ firstName: 'Leaver', lastName: 'Again', branchId: A.branch, workEmail: 'leaver@acme.test' })).status).toBe(201);
+  });
   it('a foreign-tenant branch cannot be referenced (FK violation => 422)', async () => {
     const r = await h.http().post('/employees').set(H(await admin(), A.id)).send({ firstName: 'Q', branchId: B.branch });
     expect(r.status).toBe(422);
@@ -173,6 +193,24 @@ describe('employees', () => {
     expect(wild.body.data).toHaveLength(0); // % is escaped, not a wildcard
     expect((await h.http().get('/employees?cursor=garbage').set(H(t, A.id))).status).toBe(422);
     expect((await h.http().get('/employees?limit=1000').set(H(t, A.id))).status).toBe(422);
+  });
+  it('lists current employees by default, former ones on request, and counts both', async () => {
+    const t = await admin();
+    const gone = (await h.http().post('/employees').set(H(t, A.id)).send({ firstName: 'Farhan', branchId: A.branch })).body.data.id;
+    expect((await h.http().post(`/employees/${gone}/archive`).set(H(t, A.id))).status).toBe(200);
+    const names = async (qs: string) => ((await h.http().get(`/employees?limit=100${qs}`).set(H(t, A.id))).body.data as Array<{ firstName: string }>).map((e) => e.firstName);
+    expect(await names('')).not.toContain('Farhan');
+    expect(await names('&view=current')).not.toContain('Farhan');
+    const former = await names('&view=former');
+    expect(former).toContain('Farhan');
+    expect(await names('&view=all')).toContain('Farhan');
+    expect(await names('&status=archived')).toContain('Farhan');
+    expect((await h.http().get('/employees?view=gone').set(H(t, A.id))).status).toBe(422);
+    const s = (await h.http().get('/employees/summary').set(H(t, A.id))).body.data;
+    expect(s.former).toBe(former.length);
+    expect(s.total).toBe(s.current + s.former);
+    expect(s.current).toBe((await names('')).length);
+    expect((await h.http().get('/employees/summary').set(H(await h.token('acme-emp'), A.id))).status).toBe(403);
   });
   it('tenant B cannot read, update or archive tenant A’s employee (404)', async () => {
     const t = await h.token('beta-hr');

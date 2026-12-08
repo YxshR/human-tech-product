@@ -2,7 +2,9 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { api, ApiFailure } from './api';
-import { MFA_COOKIE, mfaCookie } from './session';
+import { MFA_COOKIE, getTenantId, mfaCookie } from './session';
+import { myUserId } from './data';
+import { savePending, takePending } from './pending-action';
 import { FormError, buildBody, safeApiPath, safePath, withParam } from './form-body';
 
 /**
@@ -15,23 +17,54 @@ export async function submit(fd: FormData): Promise<void> {
   const path = safeApiPath(fd.get('_path'));
   const method = String(fd.get('_method') ?? 'POST').toUpperCase();
   const ok = String(fd.get('_ok') ?? 'Saved');
-  const then = fd.get('_then');
+  const then = typeof fd.get('_then') === 'string' ? String(fd.get('_then')) : undefined;
   if (!path || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) redirect(withParam(back, 'error', 'This action is not available.'));
   let dest = withParam(back, 'ok', ok);
+  let body: unknown;
   try {
-    const res = await api<{ data?: { id?: string; token?: string; expiresIn?: number } } | null>(path, { method, body: method === 'DELETE' ? undefined : buildBody(fd.entries()) });
+    body = method === 'DELETE' ? undefined : buildBody(fd.entries());
+    const res = await api<{ data?: { id?: string; token?: string; expiresIn?: number } } | null>(path, { method, body });
     // A right two-step code: keep the proof for this browser, so critical actions open for a while.
-    if ((path === '/auth/two-step/enable' || path === '/auth/two-step/verify') && res?.data?.token) (await cookies()).set(mfaCookie(res.data.token, res.data.expiresIn ?? 3600));
+    const proof = (path === '/auth/two-step/enable' || path === '/auth/two-step/verify') ? res?.data?.token : undefined;
+    if (proof) (await cookies()).set(mfaCookie(proof, res?.data?.expiresIn ?? 3600));
     if (path === '/auth/two-step/disable') (await cookies()).delete(MFA_COOKIE);
-    if (typeof then === 'string' && then.includes('{id}') && res?.data?.id) dest = safePath(then.replace('{id}', encodeURIComponent(res.data.id)), dest);
-    else if (typeof then === 'string' && !then.includes('{id}')) dest = withParam(safePath(then, back), 'ok', ok);
+    dest = destination(res, then, back, ok, dest);
+    // The action that sent them here to verify is finished now, with what they had already filled in.
+    if (proof) dest = (await finishPending(proof)) ?? dest;
   } catch (e) {
     if (e instanceof FormError) dest = withParam(back, 'error', `${fieldLabel(e.path)}: ${e.message}.`);
-    else if (e instanceof ApiFailure && e.code === 'mfa_required') dest = verifyFirst(back);
-    else if (e instanceof ApiFailure) dest = withParam(back, 'error', explain(e));
+    else if (e instanceof ApiFailure && e.code === 'mfa_required') {
+      await keepForAfterVerify({ path, method, body, back, ok, then });
+      dest = verifyFirst(back);
+    } else if (e instanceof ApiFailure) dest = withParam(back, 'error', explain(e));
     else dest = withParam(back, 'error', unreachable(e));
   }
   redirect(dest);
+}
+
+/** Where to go after a success: `_then` (with `{id}` filled in) or back with the ok message. */
+function destination(res: { data?: { id?: string } } | null, then: string | undefined, back: string, ok: string, dflt: string): string {
+  if (then?.includes('{id}') && res?.data?.id) return safePath(then.replace('{id}', encodeURIComponent(res.data.id)), dflt);
+  if (then && !then.includes('{id}')) return withParam(safePath(then, back), 'ok', ok);
+  return dflt;
+}
+
+async function keepForAfterVerify(c: { path: string; method: string; body: unknown; back: string; ok: string; then?: string }): Promise<void> {
+  const userId = await myUserId().catch(() => null);
+  if (userId) await savePending({ ...c, userId, tenantId: (await getTenantId()) ?? null, at: Date.now() }).catch(() => false);
+}
+
+/** Sends the kept action again with the fresh proof. Only for the same person, in the same company. */
+async function finishPending(proof: string): Promise<string | null> {
+  const p = await takePending();
+  if (!p || p.userId !== (await myUserId().catch(() => null)) || p.tenantId !== ((await getTenantId()) ?? null)) return null;
+  try {
+    const res = await api<{ data?: { id?: string } } | null>(p.path, { method: p.method, body: p.body, mfaProof: proof });
+    return destination(res, p.then, p.back, p.ok, withParam(p.back, 'ok', p.ok));
+  } catch (e) {
+    if (e instanceof ApiFailure) return withParam(p.back, 'error', explain(e));
+    return withParam(p.back, 'error', unreachable(e));
+  }
 }
 
 /** The action needs a second factor: ask for a two-step code, then come back to where the person was. */
@@ -67,7 +100,7 @@ function fieldLabel(path: string): string {
 
 /** Says what went wrong in words a person can act on. */
 function explain(e: ApiFailure): string {
-  if (e.code === 'mfa_required') return 'This needs two-step verification. Open Settings → Two-step sign-in, then try again.';
+  if (e.code === 'mfa_required') return 'This needs two-step verification. Turn it on under your name (top right) → Settings → Two-step sign-in, then try again.';
   // A specific reason from the API (e.g. "You cannot change your own roles") is more use than the generic one.
   if (e.status === 403) return e.message && e.message !== 'You do not have permission to do this' && e.message !== 'Request failed' ? `${e.message}.`.replace(/\.\.$/, '.') : 'Your role does not allow this. Ask a company administrator if you need it.';
   if (e.status === 429) return 'Too many attempts in a short time. Please wait a minute and try again.';

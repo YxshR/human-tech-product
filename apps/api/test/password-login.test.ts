@@ -127,6 +127,18 @@ describe('login codes and passwords', () => {
     expect((await anon('/auth/password/activate', { email: 'asha@corp.test', code: r.body.data.code, password: 'Again-24680' })).status).toBe(409);
   });
 
+  it('no reset for someone who also belongs to another company: one password opens both', async () => {
+    const asha = (await w.admin.query<{ user_id: string }>('SELECT user_id FROM employees WHERE id=$1', [e1])).rows[0]!.user_id;
+    await w.admin.query(`INSERT INTO tenant_memberships (tenant_id, user_id, status, branch_scope_mode) VALUES ($1,$2,'active','all')`, [Y.id, asha]);
+    await w.admin.query(`INSERT INTO membership_roles (tenant_id, user_id, role_id) SELECT $1,$2,id FROM roles WHERE tenant_id=$1 AND role_key='company_admin'`, [Y.id, asha]);
+    const r = await post('pw-hr', X, '/access/password-resets', { employeeId: e1 });
+    expect(r.status).toBe(409);
+    expect(r.body.error.message).toMatch(/another company/);
+    await w.admin.query('DELETE FROM membership_roles WHERE tenant_id=$1 AND user_id=$2', [Y.id, asha]);
+    await w.admin.query('DELETE FROM tenant_memberships WHERE tenant_id=$1 AND user_id=$2', [Y.id, asha]);
+    expect((await post('pw-hr', X, '/access/password-resets', { employeeId: e1 })).status).toBe(201);
+  });
+
   it('HR cannot reset the password of someone with more than the Employee role', async () => {
     expect((await post('pw-hr', X, '/access/password-resets', { employeeId: eHr })).status).toBe(403);
     expect((await post('pwa-root', X, '/access/password-resets', { employeeId: eHr }, false)).status).toBe(403);

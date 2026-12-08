@@ -1,5 +1,6 @@
 import type { ExceptionView, PayslipView, RunItemView, RunView } from '@convoy/contracts';
-import { can, load, loadOr404, type PageProps } from '@/lib/data';
+import { can, load, loadOr404, loadOrMfa, type PageProps } from '@/lib/data';
+import { TwoStepNotice } from '@/components/two-step-notice';
 import { ActionButton, ActionForm, Card, KV, Empty, Page, Pill, Table, Tabs, fmtDateTime, humanize, inr } from '@/components/ui';
 import { runTone } from '@/lib/tones';
 
@@ -95,7 +96,8 @@ async function Items({ run }: { run: RunView }) {
 }
 
 async function Payslips({ run }: { run: RunView }) {
-  const rows = await load<PayslipView[]>(`/payroll/runs/${run.id}/payslips`);
+  const rows = await loadOrMfa<PayslipView[]>(`/payroll/runs/${run.id}/payslips`);
+  if (rows === 'mfa') return <TwoStepNotice back={`/payroll/runs/${run.id}`} what="see everyone's payslips" />;
   if (rows === null) return <Empty>You cannot see these.</Empty>;
   return (
     <Card wide>

@@ -11,12 +11,14 @@ async function create(_prev: unknown, formData: FormData) {
   'use server';
   const raw = Object.fromEntries([...formData.entries()].filter(([k, v]) => !k.startsWith('$') && typeof v === 'string' && v !== ''));
   const parsed = createEmployee.safeParse(raw);
-  if (!parsed.success) return { errors: Object.fromEntries(parsed.error.issues.map((i) => [i.path.join('.') || '_form', i.message])) };
+  // What was typed goes back with the errors: React clears the form after the action, and this puts it back.
+  const values = raw as Record<string, string>;
+  if (!parsed.success) return { values, errors: Object.fromEntries(parsed.error.issues.map((i) => [i.path.join('.') || '_form', i.message])) };
   let id: string;
   try {
     id = (await api<{ data: { id: string } }>('/employees', { method: 'POST', body: parsed.data })).data.id;
   } catch (e) {
-    if (e instanceof ApiFailure) return { errors: { _form: e.message, ...Object.fromEntries((e.fields ?? []).map((f) => [f.path, f.message])) } };
+    if (e instanceof ApiFailure) return { values, errors: { _form: e.message, ...Object.fromEntries((e.fields ?? []).map((f) => [f.path, f.message])) } };
     throw e;
   }
   redirect(`/employees/${id}?ok=Employee+added.+Next:+create+their+onboarding+checklist+below.&tab=onboarding`);

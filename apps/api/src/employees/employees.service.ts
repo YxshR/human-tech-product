@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PoolClient } from 'pg';
-import { CreateEmployee, EmployeeView, UpdateEmployee, decodeCursor, encodeCursor } from '@convoy/contracts';
+import { CURRENT_EMPLOYMENT_STATUSES, CreateEmployee, EmployeeView, FORMER_EMPLOYMENT_STATUSES, UpdateEmployee, decodeCursor, encodeCursor } from '@convoy/contracts';
 import { authorizeOnEmployee, hasPermission, inBranchScope, redact } from '@convoy/authz';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
@@ -52,17 +52,38 @@ export class EmployeesService {
     );
   }
 
-  async list(auth: RequestAuth, q: { q?: string; status?: string; branchId?: string; cursor?: string; limit: number }): Promise<{ data: EmployeeView[]; nextCursor: string | null }> {
+  /** Branch managers and team leads see only their branches and their own team. */
+  private scopeWhere(auth: RequestAuth, where: string[], add: (v: unknown) => string): void {
+    if (auth.branchScope.mode !== 'listed') return;
+    const branches = add([...auth.branchScope.branchIds]);
+    const team = add([...(auth.teamEmployeeIds ?? [])]);
+    where.push(`(e.branch_id = ANY(${branches}::uuid[]) OR e.id = ANY(${team}::uuid[]))`);
+  }
+
+  /** How many people work here now and how many have left, within what the caller may see. */
+  async summary(auth: RequestAuth): Promise<{ current: number; former: number; total: number }> {
+    const params: unknown[] = [auth.tenantId];
+    const where: string[] = ['e.tenant_id = $1'];
+    const add = (v: unknown) => { params.push(v); return `$${params.length}`; };
+    this.scopeWhere(auth, where, add);
+    const former = add([...FORMER_EMPLOYMENT_STATUSES]);
+    const r = await this.db.run({ tenantId: auth.tenantId, userId: auth.userId }, async (c) =>
+      (await c.query<{ current: number; former: number }>(
+        `SELECT count(*) FILTER (WHERE NOT e.employment_status = ANY(${former}::text[]))::int AS current,
+                count(*) FILTER (WHERE e.employment_status = ANY(${former}::text[]))::int AS former
+           FROM employees e WHERE ${where.join(' AND ')}`, params)).rows[0]!);
+    return { current: r.current, former: r.former, total: r.current + r.former };
+  }
+
+  async list(auth: RequestAuth, q: { q?: string; status?: string; view?: 'current' | 'former' | 'all'; branchId?: string; cursor?: string; limit: number }): Promise<{ data: EmployeeView[]; nextCursor: string | null }> {
     const params: unknown[] = [auth.tenantId];
     const where: string[] = ['e.tenant_id = $1'];
     const add = (v: unknown) => { params.push(v); return `$${params.length}`; };
 
-    if (auth.branchScope.mode === 'listed') {
-      const branches = add([...auth.branchScope.branchIds]);
-      const team = add([...(auth.teamEmployeeIds ?? [])]);
-      where.push(`(e.branch_id = ANY(${branches}::uuid[]) OR e.id = ANY(${team}::uuid[]))`);
-    }
-    if (q.status) where.push(`e.employment_status = ${add(q.status)}`); else where.push("e.employment_status <> 'archived'");   // archived people are hidden unless asked for
+    this.scopeWhere(auth, where, add);
+    // One status when asked for; otherwise a group: people who work here now (the default), people who left, or everyone.
+    if (q.status) where.push(`e.employment_status = ${add(q.status)}`);
+    else if ((q.view ?? 'current') !== 'all') where.push(`e.employment_status = ANY(${add(q.view === 'former' ? [...FORMER_EMPLOYMENT_STATUSES] : [...CURRENT_EMPLOYMENT_STATUSES])}::text[])`);
     if (q.branchId) where.push(`e.branch_id = ${add(q.branchId)}`);
     if (q.q) {
       const p = add(like(q.q));
@@ -104,6 +125,7 @@ export class EmployeesService {
     if (!scope.allowed) throw notFound('branch');
     if ((body.personalEmail || body.phone) && !hasPermission(auth, 'employee.update_sensitive')) throw forbidden('You cannot set personal contact details');
     return this.db.run({ tenantId: auth.tenantId, userId: auth.userId, reason: 'employee created' }, async (c) => {
+      await this.assertWorkEmailFree(c, auth.tenantId, body.workEmail ?? null, null);
       const num = (await c.query<{ n: string }>('SELECT app.next_employee_number() AS n')).rows[0]!.n;
       const r = (await c.query<Row>(
         `INSERT INTO employees AS e (tenant_id, employee_number, first_name, middle_name, last_name, work_email, personal_email, phone,
@@ -134,6 +156,10 @@ export class EmployeesService {
         if (!to.allowed) throw notFound('branch');
       }
       if (cur.version !== version) throw new ApiError('version_conflict', 409, 'This record was changed by someone else; reload and try again');
+      // Only a changed address is checked, so records that already share one (from before this rule) can still be saved.
+      if (changes.workEmail && changes.workEmail.toLowerCase() !== (cur.work_email ?? '').toLowerCase()) {
+        await this.assertWorkEmailFree(c, auth.tenantId, changes.workEmail, id);
+      }
 
       const sets: string[] = [];
       const params: unknown[] = [auth.tenantId, id];
@@ -148,6 +174,20 @@ export class EmployeesService {
       await this.audit(c, auth, 'employee.update', id, redactKeys(before), redactKeys(changes));
       return this.view(auth, r);
     });
+  }
+
+  /**
+   * Two current employees with one work email would be ambiguous. Case does not matter. People who have left are not
+   * counted, so someone rehired (or a mailbox passed on) can be added again.
+   */
+  private async assertWorkEmailFree(c: PoolClient, tenantId: string, email: string | null, exceptId: string | null): Promise<void> {
+    if (!email) return;
+    const hit = (await c.query<{ employee_number: string; name: string }>(
+      `SELECT employee_number, trim(first_name || ' ' || COALESCE(last_name,'')) AS name FROM employees
+        WHERE tenant_id=$1 AND lower(work_email)=lower($2) AND ($3::uuid IS NULL OR id <> $3) AND employment_status = ANY($4::text[]) LIMIT 1`,
+      [tenantId, email, exceptId, [...CURRENT_EMPLOYMENT_STATUSES]])).rows[0];
+    if (hit) throw new ApiError('conflict', 409, `${hit.name} (${hit.employee_number}) already has this work email`,
+      [{ path: 'workEmail', message: 'already used by another employee' }]);
   }
 
   /** Links (or, with null, unlinks) the login that may use self-service for this employee. */

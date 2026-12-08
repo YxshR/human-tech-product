@@ -39,7 +39,7 @@ export class TwoStepController {
   }
 
   private async row(userId: string): Promise<TotpRow | undefined> {
-    return (await this.db.pool.query<TotpRow>('SELECT * FROM app.totp_get($1)', [userId])).rows[0];
+    return this.db.run({ userId }, async (c) => (await c.query<TotpRow>('SELECT * FROM app.totp_get($1)', [userId])).rows[0]);
   }
 
   /** Checks a code against the stored secret and spends it. Throws when it is wrong, locked or already used. */
@@ -51,7 +51,8 @@ export class TwoStepController {
     if (r.locked) throw new ApiError('rate_limited', 429, 'Too many wrong codes. Code checks are locked for 15 minutes.');
     const step = matchTotp(this.local.openSecret(a.userId, r.secret_sealed), code);
     const ok = step !== null && step > Number(r.last_step);
-    const accepted = (await this.db.pool.query<{ ok: boolean }>('SELECT app.totp_record($1,$2,$3) AS ok', [a.userId, step ?? stepAt(Date.now()), ok])).rows[0]?.ok;
+    const accepted = await this.db.run({ userId: a.userId }, async (c) =>
+      (await c.query<{ ok: boolean }>('SELECT app.totp_record($1,$2,$3) AS ok', [a.userId, step ?? stepAt(Date.now()), ok])).rows[0]?.ok);
     if (!ok || !accepted) throw new ApiError('validation_failed', 422, BAD_CODE, [{ path: 'code', message: 'not the current code' }]);
   }
 
@@ -90,7 +91,7 @@ export class TwoStepController {
     }
     const secret = newTotpSecret();
     try {
-      await this.db.pool.query('SELECT app.totp_begin($1,$2)', [a.userId, this.local.sealSecret(a.userId, secret)]);
+      await this.db.run({ userId: a.userId }, (c) => c.query('SELECT app.totp_begin($1,$2)', [a.userId, this.local.sealSecret(a.userId, secret)]));
     } catch (e) {
       if ((e as { code?: string }).code === 'HT003') throw new ApiError('invalid_state', 409, 'Two-step sign-in is already on for your account.');
       throw e;
@@ -121,6 +122,6 @@ export class TwoStepController {
     const a = req.auth!;
     this.limit(a);
     await this.spend(a, parse(twoStepCode, body).code, 'enabled');
-    await this.db.pool.query('SELECT app.totp_remove($1)', [a.userId]);
+    await this.db.run({ userId: a.userId }, (c) => c.query('SELECT app.totp_remove($1)', [a.userId]));
   }
 }

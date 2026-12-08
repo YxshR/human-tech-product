@@ -10,14 +10,18 @@ export class ApiFailure extends Error {
   }
 }
 
-interface Opts { method?: string; body?: unknown; rawBody?: Buffer; contentType?: string; tenant?: boolean; query?: Record<string, string | undefined> }
+interface Opts {
+  method?: string; body?: unknown; rawBody?: Buffer; contentType?: string; tenant?: boolean; query?: Record<string, string | undefined>;
+  /** A two-step proof received in this same request (its cookie is only sent from the next request on). */
+  mfaProof?: string;
+}
 
 /** Server-side API client. The browser never sees the access token or talks to the API directly. */
 export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
   const token = await getAccessToken();
   if (!token) redirect('/login');
   const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
-  const proof = await getMfaProof();
+  const proof = opts.mfaProof ?? await getMfaProof();
   if (proof) headers['X-MFA-Proof'] = proof;
   if (opts.tenant !== false) {
     const t = await getTenantId();

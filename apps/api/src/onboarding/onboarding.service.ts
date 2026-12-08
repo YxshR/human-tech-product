@@ -9,6 +9,7 @@ import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
 import { ApiError, forbidden, notFound } from '../common/errors';
 import { employeeFor, tenantToday } from '../common/employee-access';
+import { assertManagerRemains } from '../common/role-managers';
 
 const ctxOf = (a: RequestAuth, reason?: string) => ({ tenantId: a.tenantId, userId: a.userId, reason });
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
@@ -139,11 +140,12 @@ export class OnboardingService {
     return this.db.run(ctxOf(a, 'onboarding completed'), async (c) => {
       const e = await employeeFor(c, a, employeeId, 'onboarding.manage', {}, true);
       if (e.employment_status !== 'onboarding') throw new ApiError('invalid_state', 409, `An employee who is ${e.employment_status} is not in onboarding`);
-      if (!e.joined_at) throw new ApiError('validation_failed', 422, 'Set the joining date first', [{ path: 'joinedAt', message: 'required' }]);
+      if (!e.joined_at && b.joinedAt) await c.query('UPDATE employees SET joined_at=$3 WHERE tenant_id=$1 AND id=$2', [a.tenantId, employeeId, b.joinedAt]);
+      else if (!e.joined_at) throw new ApiError('validation_failed', 422, 'Enter their joining date first', [{ path: 'joinedAt', message: 'required' }]);
       const open = (await c.query<{ n: number }>(`SELECT count(*)::int n FROM onboarding_tasks WHERE tenant_id=$1 AND employee_id=$2 AND phase='onboarding' AND required AND status NOT IN ('done','waived')`, [a.tenantId, employeeId])).rows[0]!.n;
       if (open) throw new ApiError('invalid_state', 409, `${open} required onboarding task(s) are still open`);
       await c.query('UPDATE employees SET employment_status=$3 WHERE tenant_id=$1 AND id=$2', [a.tenantId, employeeId, b.employmentStatus]);
-      await this.audit.record(c, a, 'onboarding.complete', 'employees', employeeId, { status: 'onboarding' }, { status: b.employmentStatus });
+      await this.audit.record(c, a, 'onboarding.complete', 'employees', employeeId, { status: 'onboarding' }, { status: b.employmentStatus, ...(!e.joined_at && b.joinedAt ? { joinedAt: b.joinedAt } : {}) });
       return { employeeId, employmentStatus: b.employmentStatus };
     });
   }
@@ -163,8 +165,8 @@ export class OnboardingService {
       if (!['active', 'probation', 'on_notice'].includes(e.employment_status)) throw new ApiError('invalid_state', 409, `An employee who is ${e.employment_status} cannot be offboarded`);
       if (e.joined_at && b.lastWorkingDate < e.joined_at) throw new ApiError('validation_failed', 422, 'The last working day cannot be before the joining date', [{ path: 'lastWorkingDate', message: 'before joining date' }]);
       const r = (await c.query<{ id: string }>(
-        `INSERT INTO employee_exits (tenant_id, employee_id, resignation_date, last_working_date, reason_code, reason_notes, initiated_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [a.tenantId, employeeId, b.resignationDate ?? null, b.lastWorkingDate, b.reasonCode ?? null, b.reasonNotes ?? null, a.userId]).catch((err) => {
+        `INSERT INTO employee_exits (tenant_id, employee_id, resignation_date, last_working_date, reason_code, reason_notes, initiated_by, previous_employment_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [a.tenantId, employeeId, b.resignationDate ?? null, b.lastWorkingDate, b.reasonCode ?? null, b.reasonNotes ?? null, a.userId, e.employment_status]).catch((err) => {
         if ((err as { code?: string }).code === '23505') throw new ApiError('conflict', 409, 'An exit is already in progress for this employee');
         throw err;
       })).rows[0]!;
@@ -203,11 +205,17 @@ export class OnboardingService {
         await c.query(`UPDATE employees SET employment_status='exited', exited_at=$3, last_working_date=$3 WHERE tenant_id=$1 AND id=$2`, [a.tenantId, x.employee_id, lwd]);
         if (revoke && emp.user_id) {
           await c.query(`UPDATE tenant_memberships SET status='suspended', revoked_at=now() WHERE tenant_id=$1 AND user_id=$2`, [a.tenantId, emp.user_id]);
+          // Completing the exit of the last person who can manage roles would lock the company out of its own settings.
+          await assertManagerRemains(c, a.tenantId, 'This person is the only one who can manage roles. Give someone else the Company Admin role before completing their exit.');
           await c.query(`UPDATE user_sessions SET revoked_at=now(), revoked_reason='employee exited' WHERE user_id=$1 AND revoked_at IS NULL`, [emp.user_id]).catch(() => undefined);
           await c.query('UPDATE employee_exits SET access_revoked_at=now() WHERE tenant_id=$1 AND id=$2', [a.tenantId, exitId]);
         }
       } else if (status === 'cancelled') {
-        await c.query(`UPDATE employees SET employment_status='active', last_working_date=NULL WHERE tenant_id=$1 AND id=$2`, [a.tenantId, x.employee_id]);
+        // Back to where they were before the exit started: someone on probation stays on probation (exits started before
+        // migration 0020 have no record of it and fall back to active).
+        await c.query(
+          `UPDATE employees SET employment_status=COALESCE((SELECT previous_employment_status FROM employee_exits WHERE tenant_id=$1 AND id=$3), 'active'), last_working_date=NULL WHERE tenant_id=$1 AND id=$2`,
+          [a.tenantId, x.employee_id, exitId]);
       } else if (b.lastWorkingDate) {
         await c.query('UPDATE employees SET last_working_date=$3 WHERE tenant_id=$1 AND id=$2', [a.tenantId, x.employee_id, lwd]);
       }

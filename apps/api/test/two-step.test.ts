@@ -85,3 +85,25 @@ describe('two-step sign-in', () => {
     expect((await w.h.http().post('/auth/two-step/enable').set(bearer(t)).send({ code: codeAt(ok.body.data.pending.secret) })).status).toBe(429);
   });
 });
+
+describe('two-step functions in the database', () => {
+  it('act only for the user set on the transaction, never for someone else', async () => {
+    const me = w.users['tsa-root']!; const other = w.users['tsa-root-boot']!;
+    const as = async (userId: string | null, sql: string, args: unknown[]) => {
+      const c = await w.app.connect();
+      try {
+        await c.query('BEGIN');
+        if (userId) await c.query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
+        return await c.query(sql, args);
+      } finally { await c.query('ROLLBACK'); c.release(); }
+    };
+    await expect(as(me, 'SELECT * FROM app.totp_get($1)', [me])).resolves.toBeTruthy();   // one's own: fine
+    for (const [sql, args] of [
+      ['SELECT * FROM app.totp_get($1)', [me]], ['SELECT app.totp_remove($1)', [me]],
+      ['SELECT app.totp_record($1, 1, true)', [me]], ['SELECT app.totp_begin($1, $2)', [me, 'x']],
+    ] as Array<[string, unknown[]]>) {
+      await expect(as(other, sql, args)).rejects.toThrow(/your own account/);
+      await expect(as(null, sql, args)).rejects.toThrow(/your own account/);
+    }
+  });
+});

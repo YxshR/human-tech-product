@@ -1,6 +1,6 @@
 import type { AttendanceDayView, AttendanceSummaryView, CorrectionView, PayrollPeriodLite } from './types';
 import { MARKABLE_STATUSES } from '@convoy/contracts';
-import { can, employeeOptions, isMonth, load, loadPaged, monthRange, myself, thisMonth, today, type PageProps } from '@/lib/data';
+import { can, employeeOptions, isMonth, load, loadPaged, monthRange, myAttendanceNow, myself, thisMonth, today, type PageProps } from '@/lib/data';
 import { ActionButton, ActionForm, Callout, Card, Details, Empty, Page, Pager, Pill, Table, Tabs, Tiles, fmtDate, fmtDateTime, fmtMonth, humanize, NoAccess } from '@/components/ui';
 
 export const metadata = { title: 'Attendance' };
@@ -34,13 +34,21 @@ function MonthPicker({ tab, month }: { tab: string; month: string }) {
 async function Me({ back, month }: { back: string; month: string }) {
   const { from, to } = monthRange(month);
   const t = today();
-  const todayRow = (await load<AttendanceDayView[]>('/attendance/days', { from: t, to: t }))?.[0];
-  const days = await load<AttendanceDayView[]>('/attendance/days', { from, to, limit: '62' });
+  const me = await myself();
+  const { today: todayRow, open } = await myAttendanceNow();
+  // Only their own days: someone who can see others' attendance would otherwise get everyone's rows here.
+  const days = me.employeeId ? await load<AttendanceDayView[]>('/attendance/days', { from, to, limit: '62', employeeId: me.employeeId }) : [];
   const summary = await load<AttendanceSummaryView>('/attendance/summary', { month });
-  const punch = (await can('attendance.checkin_own')) && !!(await myself()).employeeId; const correct = await can('attendance.request_correction_own');
+  const punch = (await can('attendance.checkin_own')) && !!me.employeeId; const correct = await can('attendance.request_correction_own');
   return (
     <>
-      {punch && (
+      {punch && open && (
+        <Card title={`Last night · ${fmtDate(open.workDate)}`}
+          action={<ActionButton path="/attendance/check-out" back={back} ok="Checked out. Rest well!" button="Check out" tone="primary" />}>
+          <p>You checked in at {hm(open.checkInAt)} yesterday and have not checked out. Press “Check out” when your shift ends.</p>
+        </Card>
+      )}
+      {punch && !open && (
         <Card title={`Today · ${fmtDate(t)}`}
           action={!todayRow?.checkInAt ? <ActionButton path="/attendance/check-in" back={back} ok="Checked in. Have a good day!" button="Check in now" tone="primary" />
             : !todayRow.checkOutAt ? <ActionButton path="/attendance/check-out" back={back} ok="Checked out. See you tomorrow!" button="Check out" tone="primary" /> : <Pill tone="ok">Day complete</Pill>}>

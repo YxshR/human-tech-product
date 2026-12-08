@@ -1,5 +1,6 @@
 import { COMPONENT_TYPES, STATUTORY_GROUPS, SUPPORTED_METHODS, type AssignmentView, type ComponentView, type StructureView } from '@convoy/contracts';
-import { can, load, today, type PageProps } from '@/lib/data';
+import { can, load, loadOrMfa, today, type PageProps } from '@/lib/data';
+import { TwoStepNotice } from '@/components/two-step-notice';
 import { ActionButton, ActionForm, Card, Details, Empty, Page, Pill, Table, Tabs, dash, fmtDate, humanize, inr, NoAccess } from '@/components/ui';
 
 export const metadata = { title: 'Compensation' };
@@ -116,7 +117,8 @@ async function Structures({ back }: { back: string }) {
 }
 
 async function Pending({ back }: { back: string }) {
-  const rows = await load<AssignmentView[]>('/compensation/assignments/pending');
+  const rows = await loadOrMfa<AssignmentView[]>('/compensation/assignments/pending');
+  if (rows === 'mfa') return <TwoStepNotice back={back} what="approve salary changes" />;
   if (rows === null) return <NoAccess what="this section" />;
   return (
     <Card wide>

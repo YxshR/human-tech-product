@@ -2,19 +2,21 @@
 import Link from 'next/link';
 import { useActionState } from 'react';
 
-type State = { errors?: Record<string, string> } | undefined;
+type State = { errors?: Record<string, string>; values?: Record<string, string> } | undefined;
 type Opt = Array<[string, string]>;
 
 export function NewForm({ action, branches, departments, types }: { action: (prev: State, fd: FormData) => Promise<State>; branches: Opt; departments: Opt; types: Opt }) {
   const [state, formAction, pending] = useActionState(action, undefined);
   const e = state?.errors ?? {};
+  const v = state?.values ?? {};
   const err = (name: string) => (e[name] ? <span id={`${name}-err`} className="err">{e[name]}</span> : null);
   const input = (name: string, label: React.ReactNode, props: React.InputHTMLAttributes<HTMLInputElement> = {}, hint?: string) => (
-    <label><span>{label}</span><input name={name} aria-invalid={!!e[name]} aria-describedby={e[name] ? `${name}-err` : undefined} {...props} />{hint && !e[name] && <span className="hint">{hint}</span>}{err(name)}</label>
+    <label><span>{label}</span><input name={name} defaultValue={v[name] ?? ''} aria-invalid={!!e[name]} aria-describedby={e[name] ? `${name}-err` : undefined} {...props} />{hint && !e[name] && <span className="hint">{hint}</span>}{err(name)}</label>
   );
   const select = (name: string, label: string, opts: Opt, required = false) => (
     <label><span>{label}{required && <span className="req" aria-hidden="true">*</span>}</span>
-      <select name={name} required={required} defaultValue={required && opts.length === 1 ? opts[0]![0] : ''} aria-invalid={!!e[name]}>
+      {/* A select takes its default only when it mounts: the key remounts it with what was chosen before an error. */}
+      <select key={v[name] ?? ''} name={name} required={required} defaultValue={v[name] ?? (required && opts.length === 1 ? opts[0]![0] : '')} aria-invalid={!!e[name]}>
         {!(required && opts.length === 1) && <option value="">{required ? 'Choose…' : '— None —'}</option>}
         {opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>{err(name)}

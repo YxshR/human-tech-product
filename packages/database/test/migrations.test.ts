@@ -41,6 +41,38 @@ describe('migrator', () => {
     expect(second.skipped).toEqual(first.applied);
   });
 
+  it('0020 rewrites old Indian mobile numbers to +91 in every company (0019 could not see the rows)', async () => {
+    const url = await freshDb();
+    const dir = mkdtempSync(join(tmpdir(), 'mig-'));
+    // Everything before 0020, as the live database was (later migrations come after it, so they wait too).
+    cpSync(MIGRATIONS, dir, { recursive: true, filter: (src) => { const m = /(\d{4})_[^/\\]*\.sql$/.exec(src); return !m || Number(m[1]) < 20; } });
+    await migrate(url, dir);
+    const c = new Client({ connectionString: url });
+    await c.connect();
+    try {
+      const phones = ['9876543210', '09876543211', '919876543212', '+919876543213', '+14155550100'];
+      for (const slug of ['ph-a', 'ph-b']) {
+        const t = (await c.query(`INSERT INTO tenants (slug, legal_name, display_name) VALUES ($1,$1,$1) RETURNING id`, [slug])).rows[0].id;
+        await c.query('BEGIN');
+        await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [t]);
+        for (const [i, p] of phones.entries()) await c.query(`INSERT INTO candidates (tenant_id, candidate_code, first_name, phone_normalized) VALUES ($1,$2,'P',$3)`, [t, `C${i}`, p]);
+        await c.query('COMMIT');
+      }
+      cpSync(MIGRATIONS, dir, { recursive: true });
+      expect((await migrate(url, dir)).applied).toContain('0020');
+      await c.query('BEGIN');
+      const out: string[] = [];
+      for (const slug of ['ph-a', 'ph-b']) {
+        const t = (await c.query(`SELECT id FROM tenants WHERE slug=$1`, [slug])).rows[0].id;
+        await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [t]);
+        out.push(...(await c.query(`SELECT phone_normalized p FROM candidates WHERE tenant_id=$1 ORDER BY candidate_code`, [t])).rows.map((r) => r.p));
+      }
+      await c.query('ROLLBACK');
+      const want = ['+919876543210', '+919876543211', '+919876543212', '+919876543213', '+14155550100'];
+      expect(out).toEqual([...want, ...want]);
+    } finally { await c.end(); }
+  });
+
   it('refuses to run when an applied migration was edited', async () => {
     const url = await freshDb();
     const dir = mkdtempSync(join(tmpdir(), 'mig-'));

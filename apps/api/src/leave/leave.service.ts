@@ -370,16 +370,18 @@ export class LeaveService {
     const b = adjustBalance.parse(body);
     if (b.kind === 'opening_grant' && Number(b.days) < 0) throw new ApiError('validation_failed', 422, 'An opening grant must be positive', [{ path: 'days', message: 'must be positive' }]);
     await this.db.run(ctxOf(a, b.reason), async (c) => {
-      const e = (await c.query<{ id: string; branch_id: string | null }>('SELECT id, branch_id FROM employees WHERE tenant_id=$1 AND id=$2', [a.tenantId, b.employeeId])).rows[0];
+      const e = (await c.query<{ id: string; branch_id: string | null; user_id: string | null }>('SELECT id, branch_id, user_id FROM employees WHERE tenant_id=$1 AND id=$2', [a.tenantId, b.employeeId])).rows[0];
       if (!e) throw notFound('employee');
       const d = authorizeOnEmployee(a, 'leave.adjust_balance', { tenantId: a.tenantId, branchId: e.branch_id, employeeId: e.id }, { allowTeam: false });
       if (!d.allowed) throw d.reason === 'missing_permission' ? forbidden() : notFound('employee');
+      // Like approving one's own leave, adjusting one's own balance needs a second person.
+      if (e.user_id && e.user_id === a.userId) throw forbidden('You cannot adjust your own leave balance. Ask another HR person to do it');
       const t = (await c.query('SELECT 1 FROM leave_types WHERE tenant_id=$1 AND id=$2', [a.tenantId, b.leaveTypeId])).rowCount;
       if (!t) throw new ApiError('validation_failed', 422, 'Unknown leave type', [{ path: 'leaveTypeId', message: 'unknown leave type' }]);
       const ins = await c.query<{ id: string }>(
         `INSERT INTO leave_balance_transactions (tenant_id, employee_id, leave_type_id, transaction_type, days_delta, effective_date, reason, idempotency_key, actor_user_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (tenant_id, idempotency_key) DO NOTHING RETURNING id`,
-        [a.tenantId, b.employeeId, b.leaveTypeId, b.kind, b.days, b.effectiveDate, b.reason, idempotencyKey ? `adjust:${idempotencyKey}` : `adjust:${a.requestId}`, a.userId]);
+        [a.tenantId, b.employeeId, b.leaveTypeId, b.kind, b.days, b.effectiveDate, b.reason, idempotencyKey ? `adjust:${a.userId}:${b.employeeId}:${idempotencyKey}` : `adjust:${a.requestId}`, a.userId]);
       if (ins.rows[0]) await this.audit.record(c, a, 'leave.adjust', 'leave_balance_transactions', ins.rows[0].id, null, { employeeId: b.employeeId, days: b.days, kind: b.kind }, b.reason);
     });
     return this.balances(a, b.employeeId);

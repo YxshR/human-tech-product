@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import type { AttendanceDayView, LeaveBalanceView, LeaveRequestView, LeaveTypeView, ProfileChangeView } from '@convoy/contracts';
+import type { LeaveBalanceView, LeaveRequestView, LeaveTypeView, ProfileChangeView } from '@convoy/contracts';
 import { api } from '@/lib/api';
-import { can, load, loadPaged, myPermissions, myself, today, type PageProps } from '@/lib/data';
+import { can, load, loadPaged, myAttendanceNow, myPermissions, myself, type PageProps } from '@/lib/data';
 import { PERIODS, type Period } from '@convoy/contracts';
 import { RecruiterPerformance } from './recruiter';
 import { ActionButton, Card, Empty, Flash, StatGrid, Table, fmtDateTime } from '@/components/ui';
@@ -32,8 +32,7 @@ export default async function Dashboard({ searchParams }: PageProps) {
   const billing = (await can('subscription.read')) ? await load<Billing>('/billing') : null;
   // Checking in belongs to an employee record; an administrator without one is not nagged about it.
   const punch = (await can('attendance.checkin_own')) && !!(await myself()).employeeId;
-  const t = today();
-  const todayRow = punch ? (await load<AttendanceDayView[]>('/attendance/days', { from: t, to: t }))?.[0] : undefined;
+  const { today: todayRow, open: openShift } = punch ? await myAttendanceNow() : {};
 
   // Things waiting for this person's decision.
   const leaveQueue = (await can('leave.approve', 'leave.reject')) ? await loadPaged<LeaveRequestView>('/leave/requests', { status: 'pending', limit: '20' }) : null;
@@ -76,11 +75,12 @@ export default async function Dashboard({ searchParams }: PageProps) {
         <div className="eyebrow">{dateLine}</div>
         <h1>{greeting()}{name ? `, ${name.charAt(0).toUpperCase()}${name.slice(1)}` : ''}</h1>
         <p>
-          {punch ? (todayRow?.checkInAt ? (todayRow.checkOutAt ? `You checked in at ${hm(todayRow.checkInAt)} and out at ${hm(todayRow.checkOutAt)}. ` : `You checked in at ${hm(todayRow.checkInAt)}. `) : 'You have not checked in yet today. ') : ''}
+          {punch && openShift ? `You checked in at ${hm(openShift.checkInAt!)} yesterday and have not checked out. ` : punch ? (todayRow?.checkInAt ? (todayRow.checkOutAt ? `You checked in at ${hm(todayRow.checkInAt)} and out at ${hm(todayRow.checkOutAt)}. ` : `You checked in at ${hm(todayRow.checkInAt)}. `) : 'You have not checked in yet today. ') : ''}
           {waiting.length ? 'A few things are waiting for you below.' : notes.unread ? `You have ${plural(notes.unread, 'unread notification')}.` : 'Nothing is waiting for you.'}
         </p>
         <div className="row">
-          {punch && !todayRow?.checkInAt && <ActionButton path="/attendance/check-in" back="/dashboard" ok="Checked in. Have a good day!" button="Check in now" tone="primary" />}
+          {punch && openShift && <ActionButton path="/attendance/check-out" back="/dashboard" ok="Checked out. Rest well!" button="Check out" tone="primary" />}
+          {punch && !openShift && !todayRow?.checkInAt && <ActionButton path="/attendance/check-in" back="/dashboard" ok="Checked in. Have a good day!" button="Check in now" tone="primary" />}
           {punch && todayRow?.checkInAt && !todayRow.checkOutAt && <ActionButton path="/attendance/check-out" back="/dashboard" ok="Checked out. See you tomorrow!" button="Check out" tone="primary" />}
           {!punch && actions[0] && <Link className="btn primary" href={actions[0].href}>{actions[0].label}</Link>}
           {actions.some((a) => a.href === '/leave') && (punch || actions[0]?.href !== '/leave') && <Link className="btn" href="/leave">Apply for leave</Link>}

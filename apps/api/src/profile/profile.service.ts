@@ -252,7 +252,16 @@ export class ProfileService {
   }
   async listChanges(a: RequestAuth, status?: string): Promise<ProfileChangeView[]> {
     return this.db.run(ctxOf(a), async (c) => {
-      const rows = (await c.query(`${ProfileService.PCR} WHERE r.tenant_id=$1 AND ($2::text IS NULL OR r.status=$2) ORDER BY r.created_at DESC LIMIT 100`, [a.tenantId, status ?? null])).rows;
+      // Narrow to what this person may see BEFORE taking the newest 100: filtering afterwards left a branch reviewer (or an
+      // employee looking for their own request) with nothing once 100 newer requests existed elsewhere.
+      const params: unknown[] = [a.tenantId, status ?? null, a.employeeId ?? null];
+      const add = (v: unknown) => { params.push(v); return `$${params.length}`; };
+      let visible = 'r.employee_id = $3::uuid';
+      if (a.permissions.has('profile.review_change')) {
+        visible = a.branchScope.mode === 'all' ? '($3::uuid IS NULL OR true)'
+          : `(r.employee_id = $3::uuid OR e.branch_id = ANY(${add([...a.branchScope.branchIds])}::uuid[]) OR r.employee_id = ANY(${add([...(a.teamEmployeeIds ?? [])])}::uuid[]))`;
+      }
+      const rows = (await c.query(`${ProfileService.PCR} WHERE r.tenant_id=$1 AND ($2::text IS NULL OR r.status=$2) AND ${visible} ORDER BY r.created_at DESC LIMIT 100`, params)).rows;
       return rows.filter((r) => r.employee_id === a.employeeId
         || authorizeOnEmployee(a, 'profile.review_change', { tenantId: a.tenantId, branchId: r.branch_id, employeeId: r.employee_id }).allowed).map(this.pcrView);
     });

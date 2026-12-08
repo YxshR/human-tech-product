@@ -10,10 +10,11 @@ const call = async (m: 'get' | 'post' | 'patch', sub: string, t: Tenant, path: s
 const WED = '2026-10-14';
 
 // Corrections must fall inside the 7-day window and finalising needs a past day, so the tests below anchor on the real
-// date (India time, the tenants' default): the most recent Monday 3 to 7 days ago. There is always exactly one.
+// date (India time, the tenants' default): the most recent Monday 3 to 9 days ago. Seven days in a row always hold exactly
+// one Monday (3 to 7 did not on Tuesdays and Wednesdays), and the policy below allows corrections 14 days back to cover it.
 const addDays = (d: string, n: number): string => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const TODAY = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-const MON = [3, 4, 5, 6, 7].map((n) => addDays(TODAY, -n)).find((d) => new Date(`${d}T00:00:00Z`).getUTCDay() === 1)!;
+const MON = [3, 4, 5, 6, 7, 8, 9].map((n) => addDays(TODAY, -n)).find((d) => new Date(`${d}T00:00:00Z`).getUTCDay() === 1)!;
 const SUN = addDays(MON, -1); const TUE = addDays(MON, 1); const WED2 = addDays(MON, 2);
 
 beforeAll(async () => {
@@ -35,7 +36,7 @@ beforeAll(async () => {
   const hr = (p: string, b: object) => call('post', 'ata-hr', A, p, b);
   ids.shift = (await hr('/attendance/shifts', { code: 'gen', name: 'General', startTime: '09:00', endTime: '18:00', graceMinutes: 10, weeklyOffDays: [0] })).body.data.id;
   for (const e of [empId, emp2Id, dualId, otherId, mgrEmpId]) await hr('/attendance/shift-assignments', { employeeId: e, shiftId: ids.shift, effectiveFrom: '2020-01-01' });
-  const pol = await hr('/attendance/policies', { name: 'Default', effectiveFrom: '2020-01-01', allowEmployeeCheckin: true, lateMarksPerHalfDay: 3, correctionWindowDays: 7, overtimeEnabled: true, missingPunchPolicy: 'half_day' });
+  const pol = await hr('/attendance/policies', { name: 'Default', effectiveFrom: '2020-01-01', allowEmployeeCheckin: true, lateMarksPerHalfDay: 3, correctionWindowDays: 14, overtimeEnabled: true, missingPunchPolicy: 'half_day' });
   await hr(`/attendance/policies/${pol.body.data.id}/activate`, {});
 });
 afterAll(() => w.close());
@@ -74,6 +75,11 @@ describe('shifts & assignments', () => {
 });
 
 describe('manual marking', () => {
+  it('nobody marks their own attendance', async () => {
+    const r = await call('post', 'ata-dual', A, '/attendance/days/mark', { employeeId: dualId, workDate: WED, status: 'half_day', reason: 'left early' });
+    expect(r.status).toBe(403);
+    expect(r.body.error.message).toMatch(/your own attendance/);
+  });
   it('derives worked, late and overtime from times (IST shift)', async () => {
     const r = await call('post', 'ata-mgr', A, '/attendance/days/mark', { employeeId: empId, workDate: WED, checkInAt: '2026-10-14T03:45:00Z', checkOutAt: '2026-10-14T13:00:00Z', reason: 'forgot to punch' });
     expect(r.status).toBe(200);
@@ -139,6 +145,24 @@ describe('employee self check-in', () => {
     expect(o.status).toBe(200);
     expect(o.body.data.checkOutAt).not.toBeNull();
     expect((await call('post', 'ata-emp2', A, '/attendance/check-out')).status).toBe(409);
+  });
+  it('a check-out after midnight closes last night’s open check-in (night shifts)', async () => {
+    await w.member(A, 'ata-root-boot', 'ata-night', ['employee'], [A.branch]);
+    const night = await w.employee(A, 'ata-root-boot', 'ata-night');
+    await call('post', 'ata-hr', A, '/attendance/shift-assignments', { employeeId: night, shiftId: ids.shift, effectiveFrom: '2020-01-01' });
+    const yesterday = addDays(TODAY, -1);
+    // Checked in 8 hours ago, on yesterday's date; nothing recorded today.
+    await w.admin.query(
+      `INSERT INTO attendance_days (tenant_id, employee_id, work_date, attendance_status, check_in_at, source, approval_status, created_by)
+       VALUES ($1,$2,$3,'present', now() - interval '8 hours','employee_checkin','approved',$4)`, [A.id, night, yesterday, w.users['ata-night']]);
+    const o = await call('post', 'ata-night', A, '/attendance/check-out');
+    expect(o.status).toBe(200);
+    expect(o.body.data.workDate).toBe(yesterday);
+    expect(o.body.data.checkOutAt).not.toBeNull();
+    expect((await call('post', 'ata-night', A, '/attendance/check-out')).status).toBe(409);   // nothing open any more
+    // An open check-in from more than a day ago is not closed this way: that needs a correction.
+    await w.admin.query(`UPDATE attendance_days SET check_out_at=NULL, check_in_at=now() - interval '30 hours' WHERE tenant_id=$1 AND employee_id=$2 AND work_date=$3`, [A.id, night, yesterday]);
+    expect((await call('post', 'ata-night', A, '/attendance/check-out')).status).toBe(409);
   });
   it('is refused when the company has not enabled it, and for users without an employee record', async () => {
     await w.member(B, 'atb-root-boot', 'atb-emp', ['employee']);
@@ -280,6 +304,9 @@ describe('reading & summary', () => {
     expect(s.status).toBe(200);
     expect(s.body.data).toMatchObject({ employeeId: empId, month: '2026-10' });
     expect(Number(s.body.data.paidDays) + Number(s.body.data.unpaidDays)).toBe(31);
+    // The current month counts only the days so far: the days still to come are not unpaid.
+    const now = (await call('get', 'ata-hr', A, `/attendance/summary?month=${TODAY.slice(0, 7)}&employeeId=${otherId}`)).body.data;
+    expect(Number(now.unpaidDays)).toBeLessThanOrEqual(Number(TODAY.slice(8, 10)));
     expect((await call('get', 'ata-emp', A, `/attendance/summary?month=2026-10&employeeId=${otherId}`)).status).toBe(404);
     expect((await call('get', 'ata-emp', A, '/attendance/summary?month=2026-13')).status).toBe(422);
   });

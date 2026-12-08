@@ -226,6 +226,15 @@ describe('onboarding', () => {
     expect(c.body.data.employmentStatus).toBe('probation');
     expect((await hr('post', `/employees/${newHire}/onboarding/complete`, {})).status).toBe(409);
   });
+  it('completing onboarding can set a missing joining date (and asks for one when there is none)', async () => {
+    const id = (await hr('post', '/employees', { firstName: 'Nodate', branchId: (await w.admin.query(`SELECT branch_id FROM employees WHERE id=$1`, [newHire])).rows[0].branch_id })).body.data.id;
+    const no = await hr('post', `/employees/${id}/onboarding/complete`, {});
+    expect(no.status).toBe(422);
+    expect(no.body.error.fields[0].path).toBe('joinedAt');
+    const ok = await hr('post', `/employees/${id}/onboarding/complete`, { employmentStatus: 'active', joinedAt: '2026-11-02' });
+    expect(ok.body.data.employmentStatus).toBe('active');
+    expect((await hr('get', `/employees/${id}`)).body.data.joinedAt).toBe('2026-11-02');
+  });
   it('owners can complete their own tasks', async () => {
     const t = (await hr('post', `/employees/${e2}/onboarding/tasks`, { title: 'Sign policy handbook', required: true })).body.data;
     expect((await call('patch', 'ex-e2', X, `/onboarding/tasks/${t.id}`, { status: 'done' })).status).toBe(404);
@@ -267,5 +276,35 @@ describe('exits', () => {
     expect((await w.admin.query(`SELECT employment_status, last_working_date FROM employees WHERE id=$1`, [hrEmp])).rows[0]).toEqual({ employment_status: 'active', last_working_date: null });
     expect((await hr('post', `/employees/${hrEmp}/exit`, { lastWorkingDate: '2020-01-01' })).status).toBe(422);
     expect((await call('post', 'ex-e1', X, `/employees/${e1}/exit`, { lastWorkingDate: '2026-12-31' })).status).toBe(403);
+  });
+  it('a cancelled exit puts someone on probation back on probation', async () => {
+    const p = await w.employee(X, 'exa-root-boot', null, { joined: '2026-09-01', name: 'Prem', status: 'probation' });
+    const x = await hr('post', `/employees/${p}/exit`, { lastWorkingDate: '2026-12-31', createTasks: false });
+    expect(x.status).toBe(201);
+    await hr('patch', `/exits/${x.body.data.id}`, { status: 'cancelled' });
+    expect((await w.admin.query(`SELECT employment_status FROM employees WHERE id=$1`, [p])).rows[0].employment_status).toBe('probation');
+  });
+  it('completing the exit of the last person who can manage roles is refused', async () => {
+    const Z = await w.tenant('ex-z', 'exz-root');
+    await w.member(Z, 'exz-root-boot', 'exz-hr', ['hr_admin']);
+    const holders = (await w.admin.query<{ user_id: string }>(
+      `SELECT DISTINCT m.user_id FROM tenant_memberships m JOIN membership_roles mr USING (tenant_id, user_id)
+         JOIN role_permissions rp ON rp.tenant_id=mr.tenant_id AND rp.role_id=mr.role_id AND rp.permission_key='role.manage'
+        WHERE m.tenant_id=$1 AND m.status='active'`, [Z.id])).rows.map((r) => r.user_id);
+    expect(holders.length).toBeGreaterThan(0);
+    const exitOf = async (userId: string) => {
+      const sub = Object.entries(w.users).find(([, id]) => id === userId)![0];
+      const emp = await w.employee(Z, 'exz-root-boot', sub, { joined: '2024-01-01', name: `Boss ${sub}` });
+      const z = (m: M, p: string, b?: object) => call(m, 'exz-hr', Z, p, b);
+      const x = (await z('post', `/employees/${emp}/exit`, { lastWorkingDate: '2026-10-31', createTasks: false })).body.data.id;
+      await z('patch', `/exits/${x}`, { status: 'clearance' });
+      await z('patch', `/exits/${x}`, { status: 'settlement_pending' });
+      return z('patch', `/exits/${x}`, { status: 'completed', finalSettlementStatus: 'paid' });
+    };
+    for (const u of holders.slice(0, -1)) expect((await exitOf(u)).status).toBe(200);
+    const last = await exitOf(holders[holders.length - 1]!);
+    expect(last.status).toBe(409);
+    expect(last.body.error.message).toMatch(/only one who can manage roles/);
+    expect((await w.admin.query(`SELECT status FROM tenant_memberships WHERE tenant_id=$1 AND user_id=$2`, [Z.id, holders[holders.length - 1]])).rows[0].status).toBe('active');
   });
 });

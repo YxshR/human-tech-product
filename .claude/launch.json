@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "web-preview", "runtimeExecutable": "/Users/Dragoax/.local/node-v24/bin/node", "runtimeArgs": ["apps/web/node_modules/next/dist/bin/next", "start", "apps/web", "-p", "3100"], "port": 3100 }
+    { "name": "web-preview", "runtimeExecutable": "/Users/Dragoax/.local/node-v24/bin/node", "runtimeArgs": ["apps/web/node_modules/next/dist/bin/next", "start", "apps/web", "-p", "3100"], "port": 3100 },
+    { "name": "dev", "runtimeExecutable": "/usr/bin/env", "runtimeArgs": ["-u", "PORT", "PATH=/Users/Dragoax/.local/node-v24/bin:/usr/sbin:/usr/bin:/bin:/sbin", "COREPACK_ENABLE_DOWNLOAD_PROMPT=0", "DATABASE_ADMIN_URL=postgresql://postgres:postgres@127.0.0.1:5544/postgres", "node", "tools/dev/dev.mjs", "--rebuild"], "port": 3000 }
   ]
 }
