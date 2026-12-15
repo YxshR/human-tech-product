@@ -116,8 +116,12 @@ export default async function Workspace({ searchParams }: PageProps) {
   const tab = tabs.some(([k]) => k === want) ? want! : 'calling';
   return (
     <Page
-      title="Workspace"
-      sub="Everything you recruit with: the jobs you are hiring for, the candidates you call, your pipeline, interviews and the people you have placed."
+      title={tab === 'calling' ? 'Candidates' : 'Workspace'}
+      sub={
+        tab === 'calling'
+          ? 'Manage all candidate data, track status and move through the recruitment pipeline.'
+          : 'Everything you recruit with: the jobs you are hiring for, the candidates you call, your pipeline, interviews and the people you have placed.'
+      }
       sp={sp}
     >
       <Tabs base="/recruitment" current={tab} items={tabs} />
@@ -697,7 +701,7 @@ async function Calling({ sp }: { sp: Sp }) {
       case 'email':
         return c.email ?? '—';
       case 'phone':
-        return c.phone ? <a href={`tel:${c.phone}`}>{c.phone}</a> : '—';
+        return c.phone ? <a href={`tel:${c.phone}`}>{c.phone.replace(/^\+91(?=\d{10}$)/, '')}</a> : '—';
       case 'stage':
         return <Pill tone={STAGE_TONE[c.stage]}>{humanize(c.stage)}</Pill>;
       case 'source':
@@ -856,7 +860,6 @@ async function Calling({ sp }: { sp: Sp }) {
     <>
       <div className="cand-head">
         <div className="cand-title">
-          <h2>Candidates</h2>
           <p>
             Everyone on {whose === 'all' ? 'the company’s' : whose} calling sheet: where each one
             stands and what was said last.
@@ -1283,7 +1286,7 @@ async function Calling({ sp }: { sp: Sp }) {
                   : field.get('firstName')!.label,
               className: 'cand-namecol',
               c: (c) => (
-                <div className="stack">
+                <div className="stack cand-one">
                   <Link className="cand-name" href={`/recruitment/candidates/${c.id}`}>
                     {fullName(c)}
                   </Link>
@@ -1636,17 +1639,22 @@ async function AddCandidate({
   const pick = (k: 'fj' | 'fc', id: string) =>
     `${back.replace(/[?&](fj|fc)=[^&]*/g, '')}${sep}${k}=${id}#add-candidate`;
   return (
-    <div id="add-candidate">
+    <div id="add-candidate" className={`cand-modal${sp.error ? ' open' : ''}`}>
       <Card
         title="Add a candidate"
         desc="One row of your calling sheet. The call date and time are recorded when you save. You become their recruiter."
         action={
-          importer ? (
-            <Link className="btn sm" href="/imports">
-              <Icon name="upload" size={14} />
-              Import a CSV
+          <div className="row" style={{ gap: 8 }}>
+            {importer && (
+              <Link className="btn sm" href="/imports">
+                <Icon name="upload" size={14} />
+                Import a CSV
+              </Link>
+            )}
+            <Link className="btn sm" href={back} aria-label="Close the add form">
+              Close
             </Link>
-          ) : undefined
+          </div>
         }
       >
         {suggest && (suggest.jobs.length > 0 || suggest.clients.length > 0) && (
