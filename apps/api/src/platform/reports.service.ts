@@ -122,7 +122,11 @@ const DEFS: Record<ReportKey, Def> = {
         `SELECT k.candidate_code AS "candidateCode", trim(k.first_name || ' ' || COALESCE(k.last_name,'')) AS name, k.email_normalized AS email, k.phone_normalized AS phone, k.current_stage AS stage,
                 k.source, k.role_title AS role, u.display_name AS recruiter, to_char(k.created_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS "createdOn"
            FROM candidates k LEFT JOIN users u ON u.id=k.recruiter_user_id WHERE k.tenant_id=$1 AND k.archived_at IS NULL ${w} ORDER BY k.candidate_code LIMIT ${ROW_CAP + 1}`, params)).rows;
-      return { columns: [col('candidateCode', 'Candidate'), col('name', 'Name'), col('email', 'Email'), col('phone', 'Phone'), col('stage', 'Stage'), col('source', 'Source'), col('role', 'Role'), col('recruiter', 'Recruiter'), col('createdOn', 'Created')], rows };
+      // The recruiter and the date added are shared by permission, here as on the candidates screen.
+      const withRecruiter = hasPermission(a, 'candidate.read_recruiter'); const withDate = hasPermission(a, 'candidate.read_added_date');
+      return { columns: [col('candidateCode', 'Candidate'), col('name', 'Name'), col('email', 'Email'), col('phone', 'Phone'), col('stage', 'Stage'), col('source', 'Source'), col('role', 'Role'),
+        ...(withRecruiter ? [col('recruiter', 'Recruiter')] : []), ...(withDate ? [col('createdOn', 'Created')] : [])],
+        rows: rows.map((r) => { if (!withRecruiter) delete r.recruiter; if (!withDate) delete r.createdOn; return r; }) };
     },
   },
   placements: {

@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useRouter, usePathname } from 'next/navigation';
+import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 import { submit } from '@/lib/actions';
 import { Icon } from './icons';
 import { SubmitButton } from './submit-button';
@@ -86,7 +87,48 @@ export function ColumnsButton() {
   );
 }
 
-/** A dropdown that applies itself: choosing a value sends the form it sits in. */
+/** A dropdown for a LiveForm: choosing a value applies it, because the form listens for changes. */
 export function AutoSelect({ name, value, options, label }: { name: string; value: string; options: string[]; label: string }) {
-  return <select name={name} defaultValue={value} aria-label={label} onChange={(e) => e.currentTarget.form?.requestSubmit()}>{options.map((o) => <option key={o} value={o}>{o}</option>)}</select>;
+  return <select name={name} defaultValue={value} aria-label={label}>{options.map((o) => <option key={o} value={o}>{o}</option>)}</select>;
+}
+
+/** Reads a form into an address: blank answers are left out, so "Any" leaves no trace in the link. */
+function formAddress(form: HTMLFormElement, path: string): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of new FormData(form)) if (typeof v === 'string' && v.trim() !== '') q.set(k, v.trim());
+  const text = q.toString();
+  return text ? `${path}?${text}` : path;
+}
+
+/** A form that applies itself: picking a value, or typing after a short pause, updates the list at once, with no button to press. */
+export function LiveForm({ className, children, delay = 0 }: { className?: string; children: ReactNode; delay?: number }) {
+  const router = useRouter(); const path = usePathname(); const [pending, start] = useTransition(); const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const go = (form: HTMLFormElement) => { clearTimeout(timer.current); start(() => router.replace(formAddress(form, path), { scroll: false })); };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (
+    <form className={className} aria-busy={pending || undefined} onSubmit={(e) => { e.preventDefault(); go(e.currentTarget); }}
+      onChange={(e) => { const form = e.currentTarget; const t = e.target as HTMLElement; const typing = t instanceof HTMLInputElement && ['text', 'search', ''].includes(t.type); clearTimeout(timer.current); timer.current = setTimeout(() => go(form), typing ? delay : 0); }}>
+      {children}
+    </form>
+  );
+}
+
+/** The search box: results follow what is typed (after a short pause), and a cross clears it. Keeps the cursor where it was. */
+export function LiveSearch({ value, fixed, placeholder }: { value: string; fixed: Record<string, string>; placeholder: string }) {
+  const router = useRouter(); const path = usePathname(); const [, start] = useTransition();
+  const input = useRef<HTMLInputElement>(null); const form = useRef<HTMLFormElement>(null); const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [filled, setFilled] = useState(value.length > 0);
+  const go = () => { clearTimeout(timer.current); if (form.current) start(() => router.replace(formAddress(form.current!, path), { scroll: false })); };
+  // Someone pressed Reset or followed a link: show what the address says, unless the person is typing right now.
+  useEffect(() => { if (input.current && document.activeElement !== input.current) { input.current.value = value; setFilled(value.length > 0); } }, [value]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (
+    <form ref={form} className="cand-search" role="search" onSubmit={(e) => { e.preventDefault(); go(); }}>
+      {Object.entries(fixed).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+      <Icon name="search" size={18} />
+      <input ref={input} name="q" type="search" defaultValue={value} placeholder={placeholder} aria-label="Search candidates" autoComplete="off" maxLength={100}
+        onChange={() => { setFilled(!!input.current?.value); clearTimeout(timer.current); timer.current = setTimeout(go, 300); }} />
+      {filled && <button type="button" className="cand-search-clear" aria-label="Clear search" onClick={() => { if (input.current) { input.current.value = ''; setFilled(false); input.current.focus(); } go(); }}><Icon name="x" size={16} /></button>}
+    </form>
+  );
 }

@@ -74,6 +74,9 @@ export class RecruitmentService {
       createdAt: (r.created_at as Date).toISOString(), consentAt: iso(r.consent_at as Date | null), leftOn: (r.left_on as string | null) ?? null, leftReason: (r.left_reason as string | null) ?? null, skills: (r.skills as string[] | null) ?? [], qualification: (r.qualification as string | null) ?? null,
       languages: (r.languages as string[] | null) ?? [],
     };
+    // Who owns the candidate and when they were added are the company's to share: without the permission neither leaves the server.
+    if (!hasPermission(a, 'candidate.read_recruiter')) v.recruiterUserId = null;
+    if (!hasPermission(a, 'candidate.read_added_date')) delete v.createdAt;
     if (hasPermission(a, 'candidate.read_salary')) { v.currentCtc = (r.current_ctc as string | null) ?? null; v.expectedCtc = (r.expected_ctc as string | null) ?? null; }
     return v;
   }
@@ -172,6 +175,11 @@ export class RecruitmentService {
   }
 
   // ---- candidates ---------------------------------------------------------------------------------------------------
+  /** Looking at one recruiter's candidates reveals who owns which; only your own list is open to everyone. */
+  private assertMayFilterByRecruiter(a: RequestAuth, recruiterUserId: string | undefined): void {
+    if (recruiterUserId && recruiterUserId !== a.userId && !hasPermission(a, 'candidate.read_recruiter')) throw forbidden('You cannot filter candidates by recruiter');
+  }
+
   private async assertRefs(c: PoolClient, a: RequestAuth, b: { clientId?: string | null; jobRequirementId?: string | null; recruiterUserId?: string | null }): Promise<void> {
     if (b.clientId && !(await c.query('SELECT 1 FROM clients WHERE tenant_id=$1 AND id=$2', [a.tenantId, b.clientId])).rows[0]) throw invalid('clientId', 'unknown client');
     if (b.jobRequirementId && !(await c.query('SELECT 1 FROM job_requirements WHERE tenant_id=$1 AND id=$2', [a.tenantId, b.jobRequirementId])).rows[0]) throw invalid('jobRequirementId', 'unknown job requirement');
@@ -203,6 +211,8 @@ export class RecruitmentService {
     if (q.expMax !== undefined) where.push(`c.total_experience_months <= ${add(q.expMax)}`);
     if (q.clientId) where.push(`c.client_id=${add(q.clientId)}`);
     if (q.jobRequirementId) where.push(`c.job_requirement_id=${add(q.jobRequirementId)}`);
+    this.assertMayFilterByRecruiter(a, q.recruiterUserId);
+    if ((q.calledFrom || q.calledTo) && !hasPermission(a, 'candidate.read_added_date')) throw forbidden('You cannot filter candidates by date');
     if (q.recruiterUserId) where.push(`c.recruiter_user_id=${add(q.recruiterUserId)}`);
     if (q.followUpDue) where.push(`c.next_follow_up_at <= now() AND c.current_stage NOT IN ('joined','rejected','withdrawn')`);
     if (q.mine) where.push(`c.recruiter_user_id=${add(a.userId)}`);
@@ -286,6 +296,7 @@ export class RecruitmentService {
   /** The counts on top of the candidates screen, for everyone's candidates or one recruiter's, and what can be filtered on. */
   async summary(a: RequestAuth, query: unknown): Promise<CandidateSummary> {
     const q = candidateSummaryQuery.parse(query);
+    this.assertMayFilterByRecruiter(a, q.recruiterUserId);
     const who = q.mine ? a.userId : q.recruiterUserId ?? null;
     return this.db.run(ctxOf(a), async (c) => {
       const scope = `c.tenant_id=$1 AND c.archived_at IS NULL AND ($2::uuid IS NULL OR c.recruiter_user_id=$2)`;

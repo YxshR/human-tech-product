@@ -235,10 +235,14 @@ describe('employee panel: the calling sheet', () => {
   });
   it('filters by day, client and overdue follow-up', async () => {
     const day = istToday();
-    const idsOf = async (q: string) => ((await rec('get', `/candidates?mine=true&limit=100&${q}`)).body.data as Array<{ id: string }>).map((x) => x.id);
+    // Filtering by date is the admin's: a recruiter has no permission to see dates, so the API refuses it.
+    expect((await rec('get', `/candidates?mine=true&calledFrom=${day}`)).status).toBe(403);
+    expect((await rec('get', `/candidates?recruiterUserId=${w.users['rp-rec2']}`)).status).toBe(403);
+    expect((await rec('get', `/candidates?recruiterUserId=${w.users['rp-rec']}`)).status).toBe(200);   // their own list is open
+    const idsOf = async (q: string) => ((await admin('get', `/candidates?limit=100&${q}`)).body.data as Array<{ id: string }>).map((x) => x.id);
     expect(await idsOf(`calledFrom=${day}&calledTo=${day}`)).toContain(ids.sheet);
     expect(await idsOf('calledFrom=2000-01-01&calledTo=2000-01-02')).toEqual([]);
-    expect((await rec('get', `/candidates?calledFrom=${day}&calledTo=2000-01-01`)).status).toBe(422);
+    expect((await admin('get', `/candidates?calledFrom=${day}&calledTo=2000-01-01`)).status).toBe(422);
     expect(await idsOf('followUp=overdue')).toContain(ids.sheet);
     expect(await idsOf(`clientId=${ids.client}`)).toContain(ids.sheet);
     const s = (await rec('get', '/candidates/suggestions')).body.data;
@@ -859,7 +863,7 @@ describe('the candidates screen: numbered pages, languages and handing candidate
     expect((await rec('post', '/candidates/bulk-assign', { ids: [a1], recruiterUserId: w.users['rp-urec'] })).status).toBe(422);   // someone in another company
     const moved = await rec('post', '/candidates/bulk-assign', { ids: [a1, a2, a1], recruiterUserId: to });
     expect(moved.status).toBe(200); expect(moved.body.data).toEqual({ changed: 2, skipped: 0 });
-    expect((await rec('get', `/candidates/${a1}`)).body.data.recruiterUserId).toBe(to);
+    expect((await admin('get', `/candidates/${a1}`)).body.data.recruiterUserId).toBe(to);
     expect((await rec('post', '/candidates/bulk-assign', { ids: [a1, a2], recruiterUserId: to })).body.data).toEqual({ changed: 0, skipped: 2 });
   });
 });

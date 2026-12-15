@@ -62,7 +62,7 @@ export const ROLES: Record<RoleKey, RoleDefinition> = {
       'employee.read', 'employee.create', 'employee.update', 'employee.archive', 'employee.exit', 'employee.issue_login',
       'employee.read_sensitive', 'employee.update_sensitive', 'employee.export',
       'onboarding.read', 'onboarding.manage', 'document.read', 'document.upload', 'document.delete',
-      'candidate.read', 'candidate.read_salary', 'candidate.create', 'candidate.update', 'candidate.change_stage', 'candidate.convert',
+      'candidate.read', 'candidate.read_salary', 'candidate.read_recruiter', 'candidate.read_added_date', 'candidate.create', 'candidate.update', 'candidate.change_stage', 'candidate.convert',
       'candidate.export', 'recruitment.manage', 'recruiter.read_performance', 'recruiter.manage_performance', 'asset.manage', 'task.assign', 'task.manage_all', 'task.manage_rules', 'candidate.correct_call',
       'attendance.read', 'attendance.mark', 'attendance.correct', 'attendance.approve_correction',
       'attendance.manage_policy',

@@ -152,7 +152,7 @@ export type CandidateView = {
   clientId: string | null; jobRequirementId: string | null; roleTitle: string | null; recruiterUserId: string | null;
   totalExperienceMonths: number | null; relevantExperienceMonths: number | null; noticePeriodDays: number | null; availableFrom: string | null;
   stage: CandidateStage; nextFollowUpAt: string | null; closureReason: string | null; tags: string[]; convertedEmployeeId: string | null; archived: boolean; version: number;
-  callStatus: CallStatus; lastCalledAt: string | null; updatedAt: string; createdAt: string;
+  callStatus: CallStatus; lastCalledAt: string | null; updatedAt: string; /** Left out for someone without candidate.read_added_date. */ createdAt?: string;
   skills: string[]; qualification: string | null; languages: string[];
   custom?: Record<string, unknown>;
   /** The newest note about the candidate. Only present when the list was asked for it. */

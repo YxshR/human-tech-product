@@ -87,7 +87,7 @@ async function Overview({ c, back }: { c: CandidateView; back: string }) {
         </Card>
       )}
       {update && !c.archived && (
-        <Card title="Edit">
+        <div id="edit"><Card title="Edit">
           <ActionForm method="PATCH" path={p} back={back} ok="Candidate updated" button="Save" values={{ 'n:version': String(c.version) }} fields={[
             ...([
               ['firstName', { name: 's:firstName', label: L('firstName', 'First name'), value: c.firstName, required: true }], ['lastName', { name: 's:lastName', label: L('lastName', 'Last name'), value: c.lastName ?? '' }],
@@ -98,7 +98,7 @@ async function Overview({ c, back }: { c: CandidateView; back: string }) {
             ] as Array<[string, FieldSpec]>).filter(([k]) => on(k)).map(([k, f]) => ({ ...f, required: f.required || must(k) })),
             { name: 'd:availableFrom', label: 'Available from', kind: 'date', value: c.availableFrom },
           ]} />
-        </Card>
+        </Card></div>
       )}
       {salary && !update && (
         <Card title="Compensation (yearly ₹)">
@@ -121,9 +121,9 @@ async function Overview({ c, back }: { c: CandidateView; back: string }) {
         </Card>
       )}
       {update && !c.convertedEmployeeId && (
-        <Card title={c.archived ? 'Restore' : 'Archive'}>
+        <div id="archive"><Card title={c.archived ? 'Restore' : 'Archive'}>
           <ActionButton path={`${p}/${c.archived ? 'restore' : 'archive'}`} back={back} ok={c.archived ? 'Candidate restored' : 'Candidate archived'} button={c.archived ? 'Restore candidate' : 'Archive candidate'} tone={c.archived ? undefined : 'danger'} />
-        </Card>
+        </Card></div>
       )}
     </>
   );

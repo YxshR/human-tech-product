@@ -64,6 +64,8 @@ export const PERMISSIONS = defs({
   'candidate.update': { description: 'Edit candidates' },
   'candidate.change_stage': { description: 'Move candidates through the pipeline' },
   'candidate.read_salary': { description: 'View candidate current/expected salary', sensitivity: 'sensitive' },
+  'candidate.read_recruiter': { description: 'See which recruiter a candidate belongs to (column, filter and API field)' },
+  'candidate.read_added_date': { description: 'See the date a candidate was added or last called (column, date filter and API field)' },
   'candidate.convert': { description: 'Convert a selected candidate into an employee' },
   'candidate.export': { description: 'Export candidates', sensitivity: 'sensitive' },
   'recruitment.manage': { description: 'Manage clients and job requirements' },

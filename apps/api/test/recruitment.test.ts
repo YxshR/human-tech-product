@@ -58,7 +58,7 @@ describe('candidates', () => {
       totalExperienceMonths: 60, relevantExperienceMonths: 36, noticePeriodDays: 30, tags: ['Java', 'java', 'Backend'], currentCtc: '1200000.00', expectedCtc: '1500000' });
     expect(r.status).toBe(201);
     expect(r.body.data).toMatchObject({ candidateCode: expect.stringMatching(/^CAN-\d{5}$/), email: 'ravi.k@example.com', phone: '+919876543210', stage: 'lead_new',
-      tags: ['java', 'backend'], recruiterUserId: w.users['rc-rec'], currentCtc: '1200000.00', expectedCtc: '1500000.00', archived: false, version: 1 });
+      tags: ['java', 'backend'], recruiterUserId: null /* a recruiter does not get to see who owns a candidate unless the admin grants it */, currentCtc: '1200000.00', expectedCtc: '1500000.00', archived: false, version: 1 });
     ids.ravi = r.body.data.id;
     const hist = (await rc('get', `/candidates/${ids.ravi}/history`)).body.data;
     expect(hist).toHaveLength(1); expect(hist[0]).toMatchObject({ fromStage: null, toStage: 'lead_new' });

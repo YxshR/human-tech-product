@@ -101,3 +101,13 @@ describe('field redaction', () => {
     expect(maskIdentifier('123')).toBe('***');
   });
 });
+
+describe('who sees the recruiter and the date added of a candidate', () => {
+  it('only the company admin has them by default; the admin can grant them to other roles', () => {
+    for (const key of ROLE_KEYS) {
+      const has = (ROLES[key].permissions as readonly string[]);
+      expect({ key, recruiter: has.includes('candidate.read_recruiter') }).toEqual({ key, recruiter: key === 'company_admin' });
+      expect({ key, date: has.includes('candidate.read_added_date') }).toEqual({ key, date: key === 'company_admin' });
+    }
+  });
+});
