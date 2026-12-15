@@ -111,3 +111,21 @@ describe('who sees the recruiter and the date added of a candidate', () => {
     }
   });
 });
+
+describe('deleting candidates, the archive and candidate exports', () => {
+  const holders = (p: string) => ROLE_KEYS.filter((k) => (ROLES[k].permissions as readonly string[]).includes(p));
+  it('only the company admin manages the archive and approves exports by default', () => {
+    expect(holders('candidate.purge')).toEqual(['company_admin']);
+    expect(holders('candidate.export_approve')).toEqual(['company_admin']);
+  });
+  it('deleting is its own permission, held by the admin and the recruiter; HR can only ask to export', () => {
+    expect(holders('candidate.archive').sort()).toEqual(['company_admin', 'recruiter']);
+    expect(holders('candidate.export_request')).toEqual(['hr_admin']);
+  });
+  it('nobody is both free to export and only allowed to ask', () => {
+    for (const k of ROLE_KEYS) {
+      const has = ROLES[k].permissions as readonly string[];
+      expect({ k, both: has.includes('candidate.export') && has.includes('candidate.export_request') }).toEqual({ k, both: false });
+    }
+  });
+});

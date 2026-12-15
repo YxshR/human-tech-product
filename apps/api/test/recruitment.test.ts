@@ -122,11 +122,15 @@ describe('candidates', () => {
     const x = (await cand({ firstName: 'Arch', email: 'arch@example.com' })).body.data;
     expect((await rc('post', `/candidates/${x.id}/archive`)).body.data.archived).toBe(true);
     expect((await rc('get', '/candidates?q=arch@')).body.data).toHaveLength(0);
-    expect((await rc('get', '/candidates?archived=true')).body.data.map((c: { id: string }) => c.id)).toContain(x.id);
-    expect((await rc('patch', `/candidates/${x.id}`, { version: x.version, city: 'Z' })).status).toBe(409);
-    expect((await rc('post', `/candidates/${x.id}/stage`, { stage: 'contacted' })).status).toBe(409);
+    // only the people who manage the archive can see it; to a recruiter a deleted candidate no longer exists
+    expect((await rc('get', '/candidates?archived=true')).status).toBe(403);
+    expect((await rc('get', `/candidates/${x.id}`)).status).toBe(404);
+    expect((await hr('get', '/candidates?archived=true')).body.data.map((c: { id: string }) => c.id)).toContain(x.id);
+    expect((await hr('patch', `/candidates/${x.id}`, { version: x.version, city: 'Z' })).status).toBe(409);
+    expect((await hr('post', `/candidates/${x.id}/stage`, { stage: 'contacted' })).status).toBe(409);
     expect((await cand({ firstName: 'Arch2', email: 'arch@example.com' })).status).toBe(201);                                  // email free again
-    expect((await rc('post', `/candidates/${x.id}/restore`)).status).toBe(409);                                                 // ...so restoring now collides
+    expect((await rc('post', `/candidates/${x.id}/restore`)).status).toBe(403);                                                 // a recruiter cannot restore
+    expect((await hr('post', `/candidates/${x.id}/restore`)).status).toBe(409);                                                 // ...and for the admin it collides now
   });
 });
 

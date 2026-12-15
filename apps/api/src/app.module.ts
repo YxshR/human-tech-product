@@ -43,6 +43,7 @@ import { ImportsService } from './platform/imports.service';
 import { SignupController } from './platform/signup.controller';
 import { SettingsController } from './platform/settings.controller';
 import { SettingsService } from './platform/settings.service';
+import { ExportRequestsService } from './platform/export-requests.service';
 import { ReportsService } from './platform/reports.service';
 import { FieldCrypto } from './security/field-crypto';
 import { OrgController } from './org/org.controller';
@@ -85,6 +86,7 @@ export class AppModule {
         NotificationAdminService,
         AuditViewerService,
         ReportsService,
+        ExportRequestsService,
         ImportsService,
         SettingsService,
         { provide: FIELD_CRYPTO, useValue: new FieldCrypto(config.FIELD_ENCRYPTION_KEYS, config.BLIND_INDEX_KEY) },

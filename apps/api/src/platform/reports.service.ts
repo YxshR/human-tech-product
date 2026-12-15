@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { PermissionKey, hasPermission, inBranchScope } from '@convoy/authz';
-import { ExportView, REPORT_KEYS, ReportFilters, ReportKey, ReportResult, createExport, reportFilters, reportQuery } from '@convoy/contracts';
+import { EXPORT_REQUEST_REPORTS, ExportView, REPORT_KEYS, ReportFilters, ReportKey, ReportResult, createExport, reportFilters, reportQuery } from '@convoy/contracts';
 import { Database } from '../db';
 import { RequestAuth } from '../auth/auth-context';
 import { AuditService } from '../common/audit';
@@ -204,19 +204,28 @@ const exportView = (r: Record<string, unknown>): ExportView => ({
   createdAt: (r.created_at as Date).toISOString(), expiresAt: r.expires_at ? (r.expires_at as Date).toISOString() : null,
 });
 
+/** Candidate exports a person may only ask for: they hold candidate.export_request, not candidate.export. */
+export function canAskToExport(a: RequestAuth, key: ReportKey): boolean {
+  return (EXPORT_REQUEST_REPORTS as readonly string[]).includes(key) && hasPermission(a, 'candidate.export_request') && DEFS[key].needs.every((p) => hasPermission(a, p));
+}
+
 @Injectable()
 export class ReportsService {
   constructor(@Inject(Database) private readonly db: Database, @Inject(AuditService) private readonly audit: AuditService, @Inject(DocumentsService) private readonly files: DocumentsService) {}
 
-  catalogue(a: RequestAuth): Array<{ key: ReportKey; title: string; canExport: boolean }> {
+  catalogue(a: RequestAuth): Array<{ key: ReportKey; title: string; canExport: boolean; canRequestExport: boolean }> {
     return REPORT_KEYS.filter((k) => DEFS[k].needs.every((p) => hasPermission(a, p)))
-      .map((k) => ({ key: k, title: DEFS[k].title, canExport: hasPermission(a, 'export.create') && (DEFS[k].exportNeeds ?? []).every((p) => hasPermission(a, p)) }));
+      .map((k) => {
+        const canExport = hasPermission(a, 'export.create') && (DEFS[k].exportNeeds ?? []).every((p) => hasPermission(a, p));
+        return { key: k, title: DEFS[k].title, canExport, canRequestExport: !canExport && canAskToExport(a, k) };
+      });
   }
 
-  private async execute(c: PoolClient, a: RequestAuth, key: ReportKey, f: ReportFilters, forExport: boolean): Promise<ReportResult> {
+  private async execute(c: PoolClient, a: RequestAuth, key: ReportKey, f: ReportFilters, forExport: boolean, approved = false): Promise<ReportResult> {
     const def = DEFS[key];
     if (!def.needs.every((p) => hasPermission(a, p))) throw forbidden();
-    if (forExport && !(hasPermission(a, 'export.create') && (def.exportNeeds ?? []).every((p) => hasPermission(a, p)))) throw forbidden('You cannot export this report');
+    // An approved export request stands in for the export permission, once; the person still needs to be able to read the data.
+    if (forExport && !approved && !(hasPermission(a, 'export.create') && (def.exportNeeds ?? []).every((p) => hasPermission(a, p)))) throw forbidden('You cannot export this report');
     const r = await def.run(c, a, f, { sensitive: forExport && hasPermission(a, 'export.sensitive') });
     const truncated = r.rows.length > ROW_CAP;
     return { key, title: def.title, columns: r.columns, rows: truncated ? r.rows.slice(0, ROW_CAP) : r.rows, truncated };
@@ -241,20 +250,27 @@ export class ReportsService {
   async createExport(a: RequestAuth, body: unknown): Promise<ExportView & { downloadUrl: string }> {
     const b = createExport.parse(body);
     const filters = reportFilters.parse(b.filters);
-    return this.db.run(ctxOf(a, 'export created'), async (c) => {
-      const r = await this.execute(c, a, b.reportKey, filters, true);
-      const csv = Buffer.from(toCsv(r.columns.map((x) => x.label), r.rows.map((row) => r.columns.map((x) => row[x.key]))), 'utf8');
-      const expires = new Date(Date.now() + EXPORT_TTL_MS);
-      const fileId = await this.files.storeGenerated(c, a, 'export_result', `${b.reportKey}-${expires.toISOString().slice(0, 10)}.csv`, 'text/csv; charset=utf-8', csv, expires);
-      const scope = { branchScope: a.branchScope.mode === 'listed' ? [...a.branchScope.branchIds] : 'all', sensitive: hasPermission(a, 'export.sensitive') };
-      const row = (await c.query(
-        `INSERT INTO export_jobs (tenant_id, report_key, filters, filters_hash, scope_snapshot, format, status, requested_by, result_file_id, row_count, expires_at, completed_at)
-         VALUES ($1,$2,$3,$4,$5,'csv','completed',$6,$7,$8,$9,now()) RETURNING id, report_key, format, status, row_count, created_at, expires_at`,
-        [a.tenantId, b.reportKey, JSON.stringify(filters), createHash('sha256').update(JSON.stringify(filters)).digest('hex'), JSON.stringify(scope), a.userId, fileId, r.rows.length, expires])).rows[0]!;
-      await this.audit.record(c, a, 'export.create', 'export_jobs', row.id, null, { report: b.reportKey, rows: r.rows.length, truncated: r.truncated, sensitive: scope.sensitive });
-      const link = await this.files.issueLink(c, a, fileId);
-      return { ...exportView(row), downloadUrl: link.url };
-    });
+    return this.db.run(ctxOf(a, 'export created'), (c) => this.buildExport(c, a, b.reportKey, filters, false));
+  }
+
+  /** Builds the file for an export request someone above the requester has approved. Call it inside the caller's transaction. */
+  buildApprovedExport(c: PoolClient, a: RequestAuth, reportKey: ReportKey, filters: ReportFilters): Promise<ExportView & { downloadUrl: string }> {
+    return this.buildExport(c, a, reportKey, filters, true);
+  }
+
+  private async buildExport(c: PoolClient, a: RequestAuth, reportKey: ReportKey, filters: ReportFilters, approved: boolean): Promise<ExportView & { downloadUrl: string }> {
+    const r = await this.execute(c, a, reportKey, filters, true, approved);
+    const csv = Buffer.from(toCsv(r.columns.map((x) => x.label), r.rows.map((row) => r.columns.map((x) => row[x.key]))), 'utf8');
+    const expires = new Date(Date.now() + EXPORT_TTL_MS);
+    const fileId = await this.files.storeGenerated(c, a, 'export_result', `${reportKey}-${expires.toISOString().slice(0, 10)}.csv`, 'text/csv; charset=utf-8', csv, expires);
+    const scope = { branchScope: a.branchScope.mode === 'listed' ? [...a.branchScope.branchIds] : 'all', sensitive: hasPermission(a, 'export.sensitive') };
+    const row = (await c.query(
+      `INSERT INTO export_jobs (tenant_id, report_key, filters, filters_hash, scope_snapshot, format, status, requested_by, result_file_id, row_count, expires_at, completed_at)
+       VALUES ($1,$2,$3,$4,$5,'csv','completed',$6,$7,$8,$9,now()) RETURNING id, report_key, format, status, row_count, created_at, expires_at`,
+      [a.tenantId, reportKey, JSON.stringify(filters), createHash('sha256').update(JSON.stringify(filters)).digest('hex'), JSON.stringify(scope), a.userId, fileId, r.rows.length, expires])).rows[0]!;
+    await this.audit.record(c, a, 'export.create', 'export_jobs', row.id, null, { report: reportKey, rows: r.rows.length, truncated: r.truncated, sensitive: scope.sensitive });
+    const link = await this.files.issueLink(c, a, fileId);
+    return { ...exportView(row), downloadUrl: link.url };
   }
 
   async listExports(a: RequestAuth): Promise<ExportView[]> {

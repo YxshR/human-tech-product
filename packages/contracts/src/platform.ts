@@ -50,10 +50,21 @@ export type ReportFilters = z.infer<typeof reportFilters>;
 export const reportQuery = reportFilters.extend({ format: z.enum(['json', 'csv']).default('json') }).strict();
 export const createExport = z.object({ reportKey: z.enum(REPORT_KEYS), filters: reportFilters.default({}) }).strict();
 export type ReportResult = { key: ReportKey; title: string; columns: Array<{ key: string; label: string }>; rows: Array<Record<string, string | number | null>>; truncated: boolean };
+/** Reports a person may ask to export when they hold candidate.export_request instead of candidate.export. */
+export const EXPORT_REQUEST_REPORTS = ['candidates', 'placements'] as const;
+export const createExportRequest = z.object({ reportKey: z.enum(EXPORT_REQUEST_REPORTS), filters: reportFilters.default({}) }).strict();
+export const decideExportRequest = z.object({ decision: z.enum(['approve', 'reject']), comment: z.string().trim().max(500).optional() }).strict();
+export type ExportRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'downloaded';
+export type ExportRequestView = {
+  id: string; reportKey: string; status: ExportRequestStatus; requestedById: string; requestedByName: string; createdAt: string;
+  decidedByName: string | null; decidedAt: string | null; comment: string | null; approvedUntil: string | null;
+  /** Names of the people who can decide it now (shown to the requester while it waits). */
+  approverNames: string[];
+};
 export type ExportView = { id: string; reportKey: string; format: string; status: string; rowCount: number | null; createdAt: string; expiresAt: string | null };
 export const NOTIFICATION_EVENTS = [
   'leave.approved', 'leave.rejected', 'profile_change.approved', 'profile_change.rejected', 'bank.verified', 'bank.rejected', 'payslip.ready',
-  'interview.scheduled', 'recruiter.target_set', 'recruiter.earning_recorded', 'recruiter.earning_eligible', 'asset.issued', 'task.assigned', 'task.completed', 'task.changed', 'task.cancelled', 'document.rejected', 'announcement',
+  'interview.scheduled', 'recruiter.target_set', 'recruiter.earning_recorded', 'recruiter.earning_eligible', 'asset.issued', 'task.assigned', 'task.completed', 'task.changed', 'task.cancelled', 'document.rejected', 'announcement', 'export.requested', 'export.approved', 'export.rejected',
 ] as const;
 
 // ---- imports ------------------------------------------------------------------------------------------------------------

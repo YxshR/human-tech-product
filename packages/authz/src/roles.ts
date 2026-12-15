@@ -62,7 +62,7 @@ export const ROLES: Record<RoleKey, RoleDefinition> = {
       'employee.read', 'employee.create', 'employee.update', 'employee.archive', 'employee.exit', 'employee.issue_login',
       'employee.read_sensitive', 'employee.update_sensitive', 'employee.export',
       'onboarding.read', 'onboarding.manage', 'document.read', 'document.upload', 'document.delete',
-      'candidate.read', 'candidate.read_salary', 'candidate.read_recruiter', 'candidate.read_added_date', 'candidate.create', 'candidate.update', 'candidate.change_stage', 'candidate.convert',
+      'candidate.read', 'candidate.read_salary', 'candidate.read_recruiter', 'candidate.read_added_date', 'candidate.create', 'candidate.update', 'candidate.archive', 'candidate.purge', 'candidate.export_approve', 'candidate.change_stage', 'candidate.convert',
       'candidate.export', 'recruitment.manage', 'recruiter.read_performance', 'recruiter.manage_performance', 'asset.manage', 'task.assign', 'task.manage_all', 'task.manage_rules', 'candidate.correct_call',
       'attendance.read', 'attendance.mark', 'attendance.correct', 'attendance.approve_correction',
       'attendance.manage_policy',
@@ -85,7 +85,7 @@ export const ROLES: Record<RoleKey, RoleDefinition> = {
       'employee.read_sensitive', 'employee.update_sensitive', 'employee.read_identifiers', 'employee.export',
       'onboarding.read', 'onboarding.manage', 'document.read', 'document.upload', 'document.delete', 'asset.manage', 'task.assign', 'task.manage_all', 'candidate.correct_call',
       // HR reads the candidate database, salary columns included, but does not add or change candidates.
-      'candidate.read', 'candidate.read_salary',
+      'candidate.read', 'candidate.read_salary', 'candidate.export_request',
       'attendance.read', 'attendance.mark', 'attendance.correct', 'attendance.approve_correction',
       'attendance.manage_policy',
       'leave.read_all', 'leave.approve', 'leave.reject', 'leave.adjust_balance', 'leave.manage_policy',
@@ -101,7 +101,7 @@ export const ROLES: Record<RoleKey, RoleDefinition> = {
     requiresMfa: false,
     permissions: [
       'tenant.read', 'branch.read',
-      'candidate.read', 'candidate.create', 'candidate.update', 'candidate.change_stage',
+      'candidate.read', 'candidate.create', 'candidate.update', 'candidate.archive', 'candidate.change_stage',
       'candidate.convert', 'candidate.export', 'recruitment.manage', 'candidate.read_salary',
       'import.create', 'import.commit', 'export.create', 'report.read',
       ...SELF_SERVICE,
